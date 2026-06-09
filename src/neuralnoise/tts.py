@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Iterator
 
 import backoff
+import requests
 from elevenlabs import Voice, VoiceSettings, save
 from elevenlabs.client import ElevenLabs
 from hume import AsyncHumeClient
@@ -115,10 +116,63 @@ def generate_audio_segment_openai(
         time.sleep(0.5)
 
 
+def generate_audio_segment_sixtydb(
+    content: str,
+    speaker: Speaker,
+) -> bytes:
+    """Generate audio via 60db's REST TTS endpoint.
+
+    Docs: https://docs.60db.ai/api-reference/tts/text-to-speech
+    POSTs to /tts-synthesize, returns the base64-decoded mp3 bytes. We request
+    output_format='mp3' so the result fits the rest of the pipeline (save()
+    writes bytes to disk, pydub then loads via AudioSegment.from_mp3).
+
+    voice_settings mapping: ElevenLabs uses a 0.0-1.0 scale; 60db uses 0-100.
+    We multiply on the way out so a Speaker config can be reused across
+    providers without re-tuning the numbers (rough parity, not identical).
+    """
+    api_key = os.getenv("SIXTYDB_API_KEY")
+    if not api_key:
+        raise RuntimeError("SIXTYDB_API_KEY is not set")
+
+    vs = speaker.settings.voice_settings
+    payload: dict = {
+        "text": content,
+        "voice_id": speaker.settings.voice_id,
+        "output_format": "mp3",
+        "enhance": True,
+        "speed": 1.0,
+    }
+    if vs is not None:
+        # 60db: stability + similarity range 0-100. VoiceSettings (neuralnoise)
+        # stores 0.0-1.0. Scale on the way out.
+        payload["stability"] = round(vs.stability * 100, 2)
+        payload["similarity"] = round(vs.similarity_boost * 100, 2)
+
+    resp = requests.post(
+        "https://api.60db.ai/tts-synthesize",
+        json=payload,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        timeout=60,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"60db /tts-synthesize {resp.status_code}: {resp.text}")
+
+    data = resp.json()
+    audio_b64 = data.get("audio_base64")
+    if not audio_b64:
+        raise RuntimeError(f"60db response missing audio_base64: {str(data)[:200]}")
+    return base64.b64decode(audio_b64)
+
+
 TTS_PROVIDERS = {
     "elevenlabs": generate_audio_segment_elevenlabs,
     "openai": generate_audio_segment_openai,
     "hume": generate_audio_segment_hume,
+    "sixtydb": generate_audio_segment_sixtydb,
 }
 
 

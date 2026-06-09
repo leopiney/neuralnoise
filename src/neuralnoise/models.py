@@ -15,8 +15,11 @@ class VoiceSettings(BaseModel):
 class SpeakerSettings(BaseModel):
     voice_id: str
 
-    provider: Literal["elevenlabs", "openai", "hume"] = "elevenlabs"
-    voice_model: Literal["eleven_multilingual_v2", "tts-1", "tts-1-hd"] = (
+    provider: Literal["elevenlabs", "openai", "hume", "sixtydb"] = "elevenlabs"
+    # 60db has no concept of a TTS model id (only voice_id); '60db' is a
+    # placeholder that documents intent in config files. The 60db function
+    # ignores this field.
+    voice_model: Literal["eleven_multilingual_v2", "tts-1", "tts-1-hd", "60db"] = (
         "eleven_multilingual_v2"
     )
     voice_settings: VoiceSettings | None = None
