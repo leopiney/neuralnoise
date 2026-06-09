@@ -74,7 +74,26 @@ class PodcastStudio:
         )
 
     def _load_llm_config(self) -> dict:
-        """Load LLM configuration."""
+        """Load LLM configuration for the AG2 agents.
+
+        LLM_PROVIDER=sixtydb routes through 60db's OpenAI-compatible chat
+        completions endpoint (https://api.60db.ai/v1/chat/completions). 60db
+        publishes drop-in OpenAI compat so AG2's config_list shape is reused
+        unchanged — only base_url + api_key + model differ.
+
+        Docs: https://docs.60db.ai/api-reference/llm/chat-completion
+        """
+        provider = os.environ.get("LLM_PROVIDER", "openai")
+        if provider == "sixtydb":
+            return {
+                "config_list": [
+                    {
+                        "model": os.environ.get("SIXTYDB_LLM_MODEL", "60db-tiny"),
+                        "api_key": os.environ.get("SIXTYDB_API_KEY", ""),
+                        "base_url": os.environ.get("SIXTYDB_BASE_URL", "https://api.60db.ai/v1"),
+                    }
+                ]
+            }
         return {
             "config_list": [
                 {

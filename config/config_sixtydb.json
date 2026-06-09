@@ -1,0 +1,39 @@
+{
+  "show": {
+    "name": "The NeuralNoise Podcast",
+    "about": "A podcast about the future of AI and the impact it will have on our lives. We discuss interesting topics in AI and technology.",
+    "language": "English"
+  },
+  "speakers": {
+    "speaker1": {
+      "name": "Zach",
+      "about": "Zach is a software engineer and the founder of NeuralNoise.",
+      "settings": {
+        "provider": "sixtydb",
+        "voice_model": "60db",
+        "voice_id": "fbb75ed2-975a-40c7-9e06-38e30524a9a1",
+        "voice_settings": {
+          "stability": 0.5,
+          "similarity_boost": 0.75,
+          "style": 0.0,
+          "speaker_boost": false
+        }
+      }
+    },
+    "speaker2": {
+      "name": "Emily",
+      "about": "Emily is the co-host of NeuralNoise and a product designer.",
+      "settings": {
+        "provider": "sixtydb",
+        "voice_model": "60db",
+        "voice_id": "fbb75ed2-975a-40c7-9e06-38e30524a9a1",
+        "voice_settings": {
+          "stability": 0.6,
+          "similarity_boost": 0.75,
+          "style": 0.0,
+          "speaker_boost": false
+        }
+      }
+    }
+  }
+}
