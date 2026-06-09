@@ -12,14 +12,28 @@ class VoiceSettings(BaseModel):
     speaker_boost: bool = Field(default=False)
 
 
+class SixtyDBVoiceSettings(BaseModel):
+    """Voice settings for the 60db TTS provider.
+
+    Note that 60db uses a 0-100 scale for stability/similarity (unlike
+    ElevenLabs' 0-1 ``VoiceSettings``), so it has its own model.
+    """
+
+    enhance: bool = Field(default=True)
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    stability: float = Field(default=50.0, ge=0.0, le=100.0)
+    similarity: float = Field(default=75.0, ge=0.0, le=100.0)
+
+
 class SpeakerSettings(BaseModel):
     voice_id: str
 
-    provider: Literal["elevenlabs", "openai", "hume"] = "elevenlabs"
+    provider: Literal["elevenlabs", "openai", "hume", "60db"] = "elevenlabs"
     voice_model: Literal["eleven_multilingual_v2", "tts-1", "tts-1-hd"] = (
         "eleven_multilingual_v2"
     )
     voice_settings: VoiceSettings | None = None
+    voice_settings_60db: SixtyDBVoiceSettings | None = None
 
 
 def _display_field(field: str):

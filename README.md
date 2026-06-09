@@ -20,7 +20,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 ## Features
 
 - 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) group chat of agents
-- 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api) or [OpenAI](https://platform.openai.com/docs/guides/text-to-speech)
+- 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api), [OpenAI](https://platform.openai.com/docs/guides/text-to-speech), [60db](https://docs.60db.ai), or [Hume](https://www.hume.ai/)
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
 
@@ -71,9 +71,16 @@ To install NeuralNoise, follow these steps:
      ```
      OPENAI_API_KEY=your_openai_api_key
 
-     # Optional
+     # Optional, depending on the TTS provider you choose in your config
      ELEVENLABS_API_KEY=your_elevenlabs_api_key
+     SIXTYDB_API_KEY=your_60db_api_key
+     HUME_API_KEY=your_hume_api_key
      ```
+
+   To use 60db for voice synthesis, set `"provider": "60db"` for your speakers
+   (see `config/config_60db.json`). You can list your available 60db voice IDs
+   with a `GET https://api.60db.ai/myvoices` request (`Authorization: Bearer
+   $SIXTYDB_API_KEY`).
 
 ## Usage
 

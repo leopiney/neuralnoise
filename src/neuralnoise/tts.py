@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Iterator
 
 import backoff
+import requests
 from elevenlabs import Voice, VoiceSettings, save
 from elevenlabs.client import ElevenLabs
 from hume import AsyncHumeClient
@@ -17,7 +18,7 @@ from hume.tts import (
 from openai import APIError, OpenAI, RateLimitError
 from pydub import AudioSegment
 
-from neuralnoise.models import Speaker
+from neuralnoise.models import SixtyDBVoiceSettings, Speaker
 
 
 def generate_audio_segment_elevenlabs(
@@ -115,10 +116,53 @@ def generate_audio_segment_openai(
         time.sleep(0.5)
 
 
+@backoff.on_exception(backoff.expo, requests.RequestException, max_tries=5)
+def generate_audio_segment_60db(
+    content: str,
+    speaker: Speaker,
+) -> bytes:
+    """Generate audio using 60db's text-to-speech service.
+
+    Uses the batch ``/tts-synthesize`` endpoint, which returns a complete
+    base64-encoded clip in a single response (mirroring the other providers).
+    """
+    api_key = os.getenv("SIXTYDB_API_KEY")
+
+    settings = speaker.settings.voice_settings_60db or SixtyDBVoiceSettings()
+
+    response = requests.post(
+        "https://api.60db.ai/tts-synthesize",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "text": content,
+            "voice_id": speaker.settings.voice_id,
+            "enhance": settings.enhance,
+            "speed": settings.speed,
+            "stability": settings.stability,
+            "similarity": settings.similarity,
+            # We save segments as .mp3 and reload them with AudioSegment.from_mp3,
+            # so always request mp3 to stay consistent with the rest of the pipeline.
+            "output_format": "mp3",
+        },
+        timeout=120,
+    )
+    response.raise_for_status()
+
+    data = response.json()
+    if not data.get("success"):
+        raise RuntimeError(f"60db TTS request failed: {data.get('message')}")
+
+    return base64.b64decode(data["audio_base64"])
+
+
 TTS_PROVIDERS = {
     "elevenlabs": generate_audio_segment_elevenlabs,
     "openai": generate_audio_segment_openai,
     "hume": generate_audio_segment_hume,
+    "60db": generate_audio_segment_60db,
 }
 
 
