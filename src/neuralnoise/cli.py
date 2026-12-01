@@ -72,7 +72,7 @@ def generate(
     generate_podcast_episode(
         name,
         content,
-        config_path=config,
+        config=config,
         only_script=only_script,
     )
 

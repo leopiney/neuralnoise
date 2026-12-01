@@ -117,12 +117,6 @@ def fake_studio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("fake_studio")
-def test_generate_episode_requires_config() -> None:
-    with pytest.raises(ValueError, match="No studio configuration"):
-        generate_podcast_episode("ep", "content")
-
-
-@pytest.mark.usefixtures("fake_studio")
 def test_generate_episode_only_script_from_config_file(
     tmp_path: Path, studio_config: StudioConfig
 ) -> None:
@@ -130,7 +124,7 @@ def test_generate_episode_only_script_from_config_file(
     config_path.write_text(studio_config.model_dump_json())
 
     result = generate_podcast_episode(
-        "ep", "content", config_path=config_path, only_script=True
+        "ep", "content", config=str(config_path), only_script=True
     )
 
     assert result is None

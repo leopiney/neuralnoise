@@ -125,8 +125,6 @@ max-complexity = 15
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["T20", "S101"]
 "scripts/**" = ["T20"]
-# Example notebooks show results with print() on purpose.
-"examples/**" = ["T20"]
 
 [tool.mypy]
 strict = true

@@ -11,11 +11,10 @@ from neuralnoise.studio.studio import PodcastStudio
 logger = logging.getLogger(__name__)
 
 
-def generate_podcast_episode(  # noqa: PLR0913  public API exported from neuralnoise; regrouping the options would break callers
+def generate_podcast_episode(
     name: str,
     content: str,
-    config: StudioConfig | None = None,
-    config_path: str | Path | None = None,
+    config: StudioConfig | str | Path,
     format: Literal["wav", "mp3", "ogg"] = "wav",
     only_script: bool = False,
 ) -> AudioSegment | None:
@@ -24,8 +23,7 @@ def generate_podcast_episode(  # noqa: PLR0913  public API exported from neuraln
     Args:
         name: Name of the podcast episode.
         content: Content to generate the podcast episode from.
-        config: Studio configuration (optional).
-        config_path: Path to the studio configuration file (optional).
+        config: Studio configuration, or the path to a JSON configuration file.
         format: Format of the podcast episode.
         only_script: Whether to only generate the script and not the podcast.
     """
@@ -33,14 +31,9 @@ def generate_podcast_episode(  # noqa: PLR0913  public API exported from neuraln
     output_dir = Path("output") / name
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Load configuration
-    if config_path:
-        logger.info("🔧  Loading configuration from %s", config_path)
-        with open(config_path) as f:
-            config = StudioConfig.model_validate_json(f.read())
-
-    if not config:
-        raise ValueError("No studio configuration provided")
+    if not isinstance(config, StudioConfig):
+        logger.info("🔧  Loading configuration from %s", config)
+        config = StudioConfig.model_validate_json(Path(config).read_text())
 
     studio = PodcastStudio(work_dir=output_dir, config=config)
 

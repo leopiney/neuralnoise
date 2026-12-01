@@ -97,10 +97,8 @@ def test_generate_extracts_then_reuses_content(
 ) -> None:
     calls: list[tuple[str, str, Path, bool]] = []
 
-    def fake_generate(
-        name: str, content: str, config_path: Path, only_script: bool
-    ) -> None:
-        calls.append((name, content, config_path, only_script))
+    def fake_generate(name: str, content: str, config: Path, only_script: bool) -> None:
+        calls.append((name, content, config, only_script))
 
     monkeypatch.setattr(cli, "extract_content", lambda inputs: f"from {inputs}")
     monkeypatch.setattr(cli, "generate_podcast_episode", fake_generate)
