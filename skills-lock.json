@@ -1,12 +1,47 @@
 {
   "version": 2,
   "skills": {
+    "async-python-patterns": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/python-development/skills/async-python-patterns/SKILL.md",
+      "computedHash": "5ed4e3ea95b394323088b0754668d72d8d0f70905826be41bf3b440f71fa9f07"
+    },
+    "pydantic": {
+      "source": "pydantic/skills",
+      "commit": "06d0f39341721a983bd6ac931e3629d2006ed70d",
+      "sourceType": "github",
+      "skillPath": "skills/pydantic/SKILL.md",
+      "computedHash": "434540e43897b5ad8db567d7a77bd71ec0522e10134aaa23941050ca7ff7e1e7"
+    },
+    "python-anti-patterns": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/python-development/skills/python-anti-patterns/SKILL.md",
+      "computedHash": "9a98a1ddf7517582a43d9d27e3c84c3e3763791bb1f38926f1fe9bf49ad8e33a"
+    },
+    "python-design-patterns": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/python-development/skills/python-design-patterns/SKILL.md",
+      "computedHash": "bb31c26764cb2bf8f19955e1610e8102509cb1569e1575a413ffb3ada23a3c16"
+    },
     "quality-gates": {
       "source": "pentoai/quality-gates-skills",
       "commit": "4d4923e5f8d6e75db8d1b2e900b8b69e4c4155de",
       "sourceType": "github",
       "skillPath": "skills/quality-gates/SKILL.md",
       "computedHash": "44964f140d5901fc7d7335b54dec8c0f81fc9fbc5765f958f4066a795e9f51be"
+    },
+    "uv": {
+      "source": "astral-sh/agent-plugins",
+      "commit": "855418fb9ebfada49a8345a5c3ada9db2cdc2419",
+      "sourceType": "github",
+      "skillPath": "plugins/astral/skills/uv/SKILL.md",
+      "computedHash": "dc731173401706ae12ce2e71d1b4b088149af9f0c5b7023301e11f0a16474380"
     }
   }
 }
