@@ -43,7 +43,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 
 ## Objective
 
-The main objective of NeuralNoise is to create a Python package that simplifies the process of generating AI podcasts. It utilizes OpenAI for content analysis and script generation, ElevenLabs for high-quality text-to-speech conversion, and Streamlit for an intuitive user interface.
+The main objective of NeuralNoise is to create a Python package that simplifies the process of generating AI podcasts. It utilizes OpenAI for content analysis and script generation and ElevenLabs for high-quality text-to-speech conversion.
 
 ## Installation
 

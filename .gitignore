@@ -85,9 +85,6 @@ docs/_build/
 # PyBuilder
 target/
 
-# Streamlit
-.streamlit/
-
 # ElevenLabs
 elevenlabs_api_key.txt
 

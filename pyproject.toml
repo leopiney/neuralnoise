@@ -60,9 +60,6 @@ local = [
     "docker>=7.1.0",
     "ollama>=0.4.4",
 ]
-streamlit = [
-    "streamlit>=1.39.0",
-]
 
 [build-system]
 requires = ["hatchling"]
@@ -179,7 +176,6 @@ package_module_name_map = { ag2 = "autogen" }
 # - pymupdf: PyMuPDFLoader reads PDF inputs with it.
 # - youtube-transcript-api: YoutubeLoader fetches transcripts with it.
 # - docker, ollama: the `local` extra, used by ag2 for local code execution and Ollama models.
-# - streamlit: the `streamlit` extra; nothing in the repo imports it yet.
 DEP002 = [
     "beautifulsoup4",
     "lxml",
@@ -187,7 +183,6 @@ DEP002 = [
     "youtube-transcript-api",
     "docker",
     "ollama",
-    "streamlit",
 ]
 
 # Architecture gate (import-linter): fails on import cycles and on imports that point up the
