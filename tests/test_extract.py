@@ -2,27 +2,29 @@ import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import trafilatura
+from firecrawl import FirecrawlError
 from youtube_transcript_api import YouTubeTranscriptApi
 
-from neuralnoise.extract import (
-    aextract_content,
-    extract_content,
-    load_document,
-    youtube_video_id,
-)
+from neuralnoise import extract
+from neuralnoise.extract import aextract_content, extract_content, youtube_video_id
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
-ARTICLE = """<html><head><title>Page Title</title></head><body>
-<nav>Home About Contact</nav>
-<article><h1>Rust 2026</h1>
-<p>Rust adds a new borrow checker that accepts more programs than ever before.</p>
-<h2>Why it matters</h2>
-<p>Fewer lifetime annotations means simpler code for everyone who writes Rust.</p>
-</article><footer>Copyright 2026</footer></body></html>"""
+
+def load_document(source: str | Path) -> str:
+    return asyncio.run(extract.load_document(source))
+
+
+def fake_firecrawl(monkeypatch: pytest.MonkeyPatch, **scrape: Any) -> AsyncMock:
+    """Replace Firecrawl; ``scrape`` configures the AsyncMock of its scrape method."""
+    client = MagicMock()
+    mock = AsyncMock(**scrape)
+    client.return_value.scrape = mock
+    monkeypatch.setattr(extract, "AsyncFirecrawl", client)
+    return mock
 
 
 def test_text_file(tmp_path: Path) -> None:
@@ -40,24 +42,32 @@ def test_pdf_file_becomes_markdown() -> None:
     assert "Second page body." in content
 
 
-def test_web_page_keeps_the_main_content(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(trafilatura, "fetch_url", lambda url: ARTICLE)
+def test_web_page_is_read_with_firecrawl(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = SimpleNamespace(
+        markdown="# Rust 2026\n\n![logo](https://x/logo.png)A new [borrow checker](https://x/bc)."
+    )
+    scrape = fake_firecrawl(monkeypatch, return_value=page)
 
-    content = load_document("https://example.com/post")
+    assert load_document("https://example.com/post") == (
+        "# Rust 2026\n\nA new borrow checker."
+    )
+    scrape.assert_awaited_once_with(
+        "https://example.com/post", formats=["markdown"], only_main_content=True
+    )
 
-    assert "# Rust 2026" in content
-    assert "## Why it matters" in content
-    assert "borrow checker" in content
-    assert "Contact" not in content
-    assert "Copyright" not in content
 
-
-@pytest.mark.parametrize("html", [None, "<html></html>"])
+@pytest.mark.parametrize(
+    "scrape",
+    [
+        {"return_value": SimpleNamespace(markdown=None)},
+        {"side_effect": FirecrawlError("blocked", 403)},
+    ],
+)
 def test_unreadable_web_page_raises(
-    monkeypatch: pytest.MonkeyPatch, html: str | None
+    monkeypatch: pytest.MonkeyPatch, scrape: dict[str, Any]
 ) -> None:
-    monkeypatch.setattr(trafilatura, "fetch_url", lambda url: html)
-    with pytest.raises(ValueError, match="Could not read the content"):
+    fake_firecrawl(monkeypatch, **scrape)
+    with pytest.raises(ValueError, match=r"Could not read https://example\.com/post"):
         load_document("https://example.com/post")
 
 

@@ -1,19 +1,43 @@
-"""Extract the content of files, web pages and YouTube videos as Markdown."""
+"""Extract the content of files, web pages and YouTube videos as Markdown.
+
+The call path is async end to end: web pages use Firecrawl's async client, and the
+blocking PDF and YouTube libraries run in a worker thread. :func:`extract_content`
+is the one sync entry point.
+"""
 
 import asyncio
 import logging
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import trafilatura
+from firecrawl import AsyncFirecrawl, FirecrawlError
 from youtube_transcript_api import YouTubeTranscriptApi
 
 logger = logging.getLogger(__name__)
 
 YOUTUBE_PATH_PREFIXES = ("/shorts/", "/embed/", "/live/")
+# A Markdown image ![alt](url) or link [text](url).
+MARKDOWN_LINK = re.compile(r"(!?)\[([^\]]*)\]\([^)]*\)")
 
 Source = str | Path
+
+
+async def load_web_page(url: str) -> str:
+    """Read the main content of ``url`` with Firecrawl, which renders JavaScript and
+    gets past bot checks. FIRECRAWL_API_KEY raises the free tier's limits."""
+    try:
+        page = await AsyncFirecrawl().scrape(
+            url, formats=["markdown"], only_main_content=True
+        )
+    except FirecrawlError as error:
+        raise ValueError(f"Could not read {url}: {error}") from error
+    content: str | None = page.markdown
+    if not content:
+        raise ValueError(f"Could not read {url}: the page has no content")
+    # Link targets and images are noise for the agents and often half the text.
+    return MARKDOWN_LINK.sub(lambda m: "" if m[1] else m[2], content)
 
 
 def load_pdf(path: Path) -> str:
@@ -23,19 +47,6 @@ def load_pdf(path: Path) -> str:
     # The layout model is about 20 times slower and adds nothing for text PDFs.
     pymupdf4llm.use_layout(False)
     return str(pymupdf4llm.to_markdown(str(path)))
-
-
-def load_web_page(url: str) -> str:
-    """Download ``url`` and extract its main content (no menus, ads or footers)."""
-    html = trafilatura.fetch_url(url)
-    content = (
-        trafilatura.extract(html, output_format="markdown", include_comments=False)
-        if html
-        else None
-    )
-    if not content:
-        raise ValueError(f"Could not read the content of {url}")
-    return content
 
 
 def youtube_video_id(url: str) -> str | None:
@@ -59,34 +70,35 @@ def load_youtube_transcript(video_id: str) -> str:
     return " ".join(snippet.text for snippet in transcript)
 
 
-def load_document(source: Source) -> str:
+async def load_document(source: Source) -> str:
     path = Path(source)
     if path.is_file():
         if path.suffix.lower() == ".pdf":
-            return load_pdf(path)
-        return path.read_text(encoding="utf-8")
+            return await asyncio.to_thread(load_pdf, path)
+        return await asyncio.to_thread(path.read_text, encoding="utf-8")
 
     if isinstance(source, str) and source.startswith(("http://", "https://")):
         if video_id := youtube_video_id(source):
-            return load_youtube_transcript(video_id)
-        return load_web_page(source)
+            return await asyncio.to_thread(load_youtube_transcript, video_id)
+        return await load_web_page(source)
 
     raise ValueError(f"Invalid input: {source}")
 
 
 async def _extract_single_source(source: Source) -> str:
     logger.info("Extracting content from %s", source)
-    content = await asyncio.to_thread(load_document, source)
+    content = await load_document(source)
     return f"# Document START: {source}\n\n{content.strip()}\n\n# Document END: {source}\n\n"
 
 
 async def aextract_content(extract_from: Source | Sequence[Source]) -> str:
-    """Extract the content of one or more sources, each wrapped in document markers."""
+    """Extract the content of one or more sources concurrently, each wrapped in
+    document markers."""
     sources = [extract_from] if isinstance(extract_from, str | Path) else extract_from
     contents = await asyncio.gather(*(_extract_single_source(s) for s in sources))
     return "\n\n".join(contents)
 
 
 def extract_content(extract_from: Source | Sequence[Source]) -> str:
-    """Sync version of :func:`aextract_content`."""
+    """Sync entry point for :func:`aextract_content` (for the CLI and scripts)."""
     return asyncio.run(aextract_content(extract_from))

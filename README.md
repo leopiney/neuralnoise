@@ -73,7 +73,12 @@ NeuralNoise needs Python 3.11 and [FFmpeg](https://ffmpeg.org/) (used to read an
 
      # Optional
      ELEVENLABS_API_KEY=your_elevenlabs_api_key
+     FIRECRAWL_API_KEY=your_firecrawl_api_key
      ```
+
+   Web pages are read with [Firecrawl](https://www.firecrawl.dev/), which renders
+   JavaScript and gets past bot checks. It works without a key on its free tier; a
+   `FIRECRAWL_API_KEY` raises the limits.
 
 ## Usage
 
