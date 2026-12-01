@@ -10,7 +10,7 @@ from pydub.exceptions import CouldntDecodeError
 from tabulate import tabulate
 
 from neuralnoise.extract import extract_content
-from neuralnoise.studio import generate_podcast_episode
+from neuralnoise.studio import curate_content, generate_podcast_episode
 from neuralnoise.utils import package_root
 
 app = typer.Typer()
@@ -21,6 +21,19 @@ logging.basicConfig(
 )
 
 
+def _gather_content(inputs: list[str] | None, topic: str | None, config: Path) -> str:
+    """Extract the content of ``inputs`` and of the sources the Content curator
+    finds about ``topic``."""
+    parts = []
+    if inputs:
+        typer.secho(f"Extracting content from inputs {inputs}", fg=typer.colors.YELLOW)
+        parts.append(extract_content(inputs))
+    if topic:
+        typer.secho(f"Curating content about {topic!r}", fg=typer.colors.YELLOW)
+        parts.append(curate_content(topic, config))
+    return "\n\n".join(parts)
+
+
 @app.command()
 def generate(
     name: Annotated[str, typer.Option(help="Name of the podcast episode")],
@@ -28,6 +41,13 @@ def generate(
         list[str] | None,
         typer.Argument(
             help="Paths to input files or URLs. Can specify multiple inputs.",
+        ),
+    ] = None,
+    topic: Annotated[
+        str | None,
+        typer.Option(
+            help="Topic for the Content curator to research on the web. Can be used "
+            "instead of, or along with, the inputs."
         ),
     ] = None,
     config: Annotated[
@@ -43,6 +63,8 @@ def generate(
     For example:
 
     nn generate <url|file> [<url|file>...] --name <name> --config config/config_openai.json
+
+    nn generate --topic "<topic>" --name <name>
     """
     typer.secho(f"Generating podcast episode {name}", fg=typer.colors.GREEN)
 
@@ -55,16 +77,15 @@ def generate(
         with open(content_path) as f:
             content = f.read()
     else:
-        if input is None:
+        if not input and not topic:
             typer.secho(
-                "No input provided. Please specify input files or URLs.",
+                "No input provided. Please specify input files, URLs or a --topic.",
                 fg=typer.colors.RED,
             )
             raise typer.Exit(1)
 
-        typer.secho(f"Extracting content from inputs {input}", fg=typer.colors.YELLOW)
         try:
-            content = extract_content(input)
+            content = _gather_content(input, topic, config)
         except ValueError as error:
             typer.secho(str(error), fg=typer.colors.RED)
             raise typer.Exit(1) from error

@@ -5,8 +5,8 @@ from typing import Literal
 
 from pydub import AudioSegment
 
-from neuralnoise.models import StudioConfig
-from neuralnoise.studio.studio import PodcastStudio
+from neuralnoise.models import ShowNotes, StudioConfig
+from neuralnoise.studio.studio import PodcastStudio, load_config
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +31,7 @@ def generate_podcast_episode(
     output_dir = Path("output") / name
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    if not isinstance(config, StudioConfig):
-        logger.info("🔧  Loading configuration from %s", config)
-        config = StudioConfig.model_validate_json(Path(config).read_text())
-
-    studio = PodcastStudio(work_dir=output_dir, config=config)
+    studio = PodcastStudio(work_dir=output_dir, config=load_config(config))
 
     # Generate the script
     script_path = output_dir / "script.json"
@@ -48,6 +44,9 @@ def generate_podcast_episode(
         script = studio.generate_script(content)
 
         script_path.write_text(json.dumps(script, ensure_ascii=False))
+        if script.get("show_notes"):
+            notes = ShowNotes.model_validate(script["show_notes"])
+            (output_dir / "show_notes.md").write_text(notes.to_markdown())
 
     if only_script:
         return None

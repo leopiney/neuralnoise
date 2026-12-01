@@ -8,11 +8,14 @@ from neuralnoise.utils import package_root
 class PromptType(StrEnum):
     """The prompts of the podcast studio, named after their file."""
 
+    CONTENT_CURATOR = "content_curator.system.xml"
     CONTENT_SUMMARIZER = "content_summarizer.system.xml"
     CONTENT_ANALYZER = "content_analyzer.system.xml"
     PLANNER = "planner.system.xml"
     SCRIPT_GENERATOR = "script_generation.system.xml"
     EDITOR = "editor.system.xml"
+    SPONSOR = "sponsor.system.xml"
+    POST_PRODUCER = "post_producer.system.xml"
     USER_MESSAGE = "user_proxy.message.xml"
 
 

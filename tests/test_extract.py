@@ -6,10 +6,16 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from firecrawl import FirecrawlError
+from firecrawl.types import Document, SearchResultWeb
 from youtube_transcript_api import YouTubeTranscriptApi
 
 from neuralnoise import extract
-from neuralnoise.extract import aextract_content, extract_content, youtube_video_id
+from neuralnoise.extract import (
+    WebResult,
+    aextract_content,
+    extract_content,
+    youtube_video_id,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -18,13 +24,45 @@ def load_document(source: str | Path) -> str:
     return asyncio.run(extract.load_document(source))
 
 
-def fake_firecrawl(monkeypatch: pytest.MonkeyPatch, **scrape: Any) -> AsyncMock:
-    """Replace Firecrawl; ``scrape`` configures the AsyncMock of its scrape method."""
+def fake_firecrawl(
+    monkeypatch: pytest.MonkeyPatch, method: str = "scrape", **behavior: Any
+) -> AsyncMock:
+    """Replace Firecrawl; ``behavior`` configures the AsyncMock of its ``method``."""
     client = MagicMock()
-    mock = AsyncMock(**scrape)
-    client.return_value.scrape = mock
+    mock = AsyncMock(**behavior)
+    setattr(client.return_value, method, mock)
     monkeypatch.setattr(extract, "AsyncFirecrawl", client)
     return mock
+
+
+def test_search_web_returns_web_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    results = SimpleNamespace(
+        web=[
+            SearchResultWeb(url="https://a.com", title="A", description="About A"),
+            SearchResultWeb(url="https://b.com"),
+            Document(markdown="a scraped page is not a search result"),
+        ]
+    )
+    search = fake_firecrawl(monkeypatch, "search", return_value=results)
+
+    assert asyncio.run(extract.search_web("rust", limit=3)) == [
+        WebResult("https://a.com", "A", "About A"),
+        WebResult("https://b.com", "", ""),
+    ]
+    search.assert_awaited_once_with("rust", limit=3)
+
+
+def test_search_web_without_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_firecrawl(monkeypatch, "search", return_value=SimpleNamespace(web=None))
+    assert asyncio.run(extract.search_web("rust")) == []
+
+
+def test_failed_search_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_firecrawl(
+        monkeypatch, "search", side_effect=FirecrawlError("rate limited", 429)
+    )
+    with pytest.raises(ValueError, match="Could not search the web for 'rust'"):
+        asyncio.run(extract.search_web("rust"))
 
 
 def test_text_file(tmp_path: Path) -> None:

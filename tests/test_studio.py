@@ -6,13 +6,28 @@ import pytest
 from ag2.config import OpenAIConfig
 from pydub import AudioSegment
 
-from neuralnoise.models import PodcastScript, SharedContext, Speaker, StudioConfig
+from neuralnoise.models import (
+    PodcastScript,
+    SharedContext,
+    ShowNotes,
+    Speaker,
+    Sponsor,
+    StudioConfig,
+)
 from neuralnoise.prompt_manager import PromptType
 from neuralnoise.studio import generate as generate_module
 from neuralnoise.studio import studio as studio_module
 from neuralnoise.studio.agents.agents_manager import WorkflowResult
 from neuralnoise.studio.generate import generate_podcast_episode
-from neuralnoise.studio.studio import PodcastStudio
+from neuralnoise.studio.studio import PodcastStudio, curate_content
+
+NOTES = ShowNotes(
+    title="Episode",
+    description="About it.",
+    chapters=["Intro"],
+    key_takeaways=["One"],
+    tags=["ai"],
+)
 
 
 class FakeAgentsManager:
@@ -28,7 +43,7 @@ class FakeAgentsManager:
     def run(self, content: str, initial_message: str) -> WorkflowResult:
         self.calls.append((content, initial_message))
         return WorkflowResult(
-            state=SharedContext(section_scripts=self.sections),
+            state=SharedContext(section_scripts=self.sections, show_notes=NOTES),
             transcript=[{"speaker": "Producer", "text": initial_message}],
             close_reason="finished",
         )
@@ -52,12 +67,53 @@ def test_studio_prepares_prompts_and_agents(studio: PodcastStudio) -> None:
     assert "Test Show" in manager.kwargs["prompt_manager"].get_prompt(
         PromptType.USER_MESSAGE
     )
+    assert manager.kwargs["sponsor_break"] is False
+
+
+def test_studio_with_sponsors_adds_a_sponsor_break(
+    tmp_path: Path, studio_config: StudioConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(studio_module, "AgentsManager", FakeAgentsManager)
+    studio_config.sponsors = [
+        Sponsor(name="Acme", about="Rockets", call_to_action="acme.com/nn")
+    ]
+    studio = PodcastStudio(work_dir=tmp_path, config=studio_config)
+
+    manager = studio.agents_manager
+    assert isinstance(manager, FakeAgentsManager)
+    assert manager.kwargs["sponsor_break"] is True
+    assert "acme.com/nn" in studio.prompt_manager.get_prompt(PromptType.SPONSOR)
+
+
+def test_curate_content_runs_the_curator(
+    tmp_path: Path, studio_config: StudioConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    curators: list[tuple[str, str]] = []
+
+    class FakeCurator:
+        def __init__(self, system_prompt: str, config: OpenAIConfig) -> None:
+            self.system_prompt = system_prompt
+
+        async def curate(self, topic: str) -> str:
+            curators.append((self.system_prompt, topic))
+            return f"sources about {topic}"
+
+    monkeypatch.setattr(studio_module, "ContentCurator", FakeCurator)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    config_path = tmp_path / "config.json"
+    config_path.write_text(studio_config.model_dump_json())
+
+    assert curate_content("Rust", config_path) == "sources about Rust"
+    system_prompt, topic = curators[0]
+    assert topic == "Rust"
+    assert "Test Show" in system_prompt
 
 
 def test_generate_script_runs_the_agents(studio: PodcastStudio) -> None:
     script = studio.generate_script("Some content")
 
     assert set(script["sections"]) == {"2", "10"}
+    assert script["show_notes"]["title"] == "Episode"
     assert script["messages"][0]["speaker"] == "Producer"
     assert (studio.work_dir / "final_state.json").exists()
     manager = studio.agents_manager
@@ -118,7 +174,11 @@ class FakeStudio:
 
     def generate_script(self, content: str) -> dict[str, Any]:
         self.generated.append(content)
-        return {"sections": {}, "messages": None}
+        return {
+            "sections": {},
+            "show_notes": NOTES.model_dump(),
+            "messages": None,
+        }
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
         return AudioSegment.silent(duration=10)
@@ -142,8 +202,10 @@ def test_generate_episode_only_script_from_config_file(
     )
 
     assert result is None
-    script_path = tmp_path / "output" / "ep" / "script.json"
-    assert json.loads(script_path.read_text()) == {"sections": {}, "messages": None}
+    output_dir = tmp_path / "output" / "ep"
+    script = json.loads((output_dir / "script.json").read_text())
+    assert script["show_notes"]["title"] == "Episode"
+    assert (output_dir / "show_notes.md").read_text() == NOTES.to_markdown()
 
 
 @pytest.mark.usefixtures("fake_studio")

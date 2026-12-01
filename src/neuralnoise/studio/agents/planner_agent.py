@@ -1,21 +1,35 @@
+from collections.abc import Callable
 from typing import Any
 
 from ag2 import Agent
 from ag2.config import ModelConfig
-from ag2.network import ChannelInject, ChannelStateInject, Finish, Handoff
+from ag2.network import ChannelInject, ChannelStateInject, Handoff
 
 from neuralnoise.studio.agents.state import (
     PLANNER,
+    POST_PRODUCER,
     SCRIPT_GENERATOR,
+    SPONSOR,
     render,
     save,
     shared_context,
 )
 
 
-def create_planner_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
+async def _move_to_section(
+    section_index: int, state: ChannelStateInject, channel: ChannelInject
+) -> None:
+    context = shared_context(state)
+    context.current_section_index = section_index
+    await save(channel, context, "current_section_index")
+
+
+def create_planner_agent(
+    system_prompt: str, config: ModelConfig, sponsor_break: bool = False
+) -> Agent[Any]:
     """Create the agent that plans the sections and decides when the script is
-    complete."""
+    complete. With ``sponsor_break``, it can also ask the SponsorAgent for an ad
+    read."""
 
     def prompt(state: ChannelStateInject) -> str:
         context = shared_context(state)
@@ -47,22 +61,37 @@ def create_planner_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
     ) -> Handoff:
         """Move to the next section of the plan and ask the ScriptGeneratorAgent to
         write it."""
-        context = shared_context(state)
-        context.current_section_index = section_index
-        await save(channel, context, "current_section_index")
+        await _move_to_section(section_index, state, channel)
         return Handoff(
             target=SCRIPT_GENERATOR,
             reason=f"Execute the plan and write section {section_index}.",
         )
 
-    def wrap_up_podcast() -> Finish:
-        """Finish the podcast once every section of the plan is written and
-        approved, including a conclusion section."""
-        return Finish(summary="The podcast script is complete.")
+    async def request_sponsor_break(
+        section_index: int, state: ChannelStateInject, channel: ChannelInject
+    ) -> Handoff:
+        """Move to the sponsor break section of the plan and ask the SponsorAgent
+        to write the ad read."""
+        await _move_to_section(section_index, state, channel)
+        return Handoff(
+            target=SPONSOR,
+            reason=f"Write the sponsor break as section {section_index}.",
+        )
 
-    return Agent(
-        PLANNER,
-        prompt,
-        config=config,
-        tools=[generate_execution_plan, update_current_section_index, wrap_up_podcast],
-    )
+    def wrap_up_podcast() -> Handoff:
+        """Finish the script once every section of the plan is written and
+        approved, including a conclusion section, and hand it to the
+        PostProducerAgent."""
+        return Handoff(
+            target=POST_PRODUCER,
+            reason="The script is complete. Write the show notes.",
+        )
+
+    tools: list[Callable[..., Any]] = [
+        generate_execution_plan,
+        update_current_section_index,
+        wrap_up_podcast,
+    ]
+    if sponsor_break:
+        tools.append(request_sponsor_break)
+    return Agent(PLANNER, prompt, config=config, tools=tools)

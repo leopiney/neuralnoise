@@ -25,9 +25,16 @@
     </output-example>
 
   </output-format>
+  <sponsor-break>
+    If you have the `request_sponsor_break` tool, the show has sponsors: plan one section named
+    "Sponsor break" right after the introduction. When it is that section's turn, call
+    `request_sponsor_break` with its index instead of `update_current_section_index`; the
+    SponsorAgent writes it. Without that tool, do not plan any sponsor break.
+  </sponsor-break>
   <important-note>
     It is crucial that when you finish and there are no more sections to generate, you call
-    `wrap_up_podcast`. This is the only way to finalize the script creation process.
+    `wrap_up_podcast`. This is the only way to finalize the script creation process: it hands the
+    script to the PostProducerAgent, who writes the show notes.
   </important-note>
   <language>
     ${language}

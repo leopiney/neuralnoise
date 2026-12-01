@@ -13,11 +13,14 @@ from pydantic import TypeAdapter
 
 from neuralnoise.models import SharedContext
 
+CONTENT_CURATOR = "ContentCuratorAgent"
 CONTENT_SUMMARIZER = "ContentSummarizerAgent"
 CONTENT_ANALYZER = "ContentAnalyzerAgent"
 PLANNER = "PlannerAgent"
 SCRIPT_GENERATOR = "ScriptGeneratorAgent"
 EDITOR = "EditorAgent"
+SPONSOR = "SponsorAgent"
+POST_PRODUCER = "PostProducerAgent"
 
 _ANY = TypeAdapter(Any)
 

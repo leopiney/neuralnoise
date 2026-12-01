@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -11,7 +12,44 @@ from tqdm.auto import tqdm
 from neuralnoise.models import StudioConfig
 from neuralnoise.prompt_manager import PromptManager, PromptType
 from neuralnoise.studio.agents.agents_manager import AgentsManager
+from neuralnoise.studio.agents.content_curator_agent import ContentCurator
 from neuralnoise.tts import generate_audio_segment
+
+
+def load_config(config: StudioConfig | str | Path) -> StudioConfig:
+    """Return ``config``, reading it first if it is the path to a JSON file."""
+    if isinstance(config, StudioConfig):
+        return config
+    return StudioConfig.model_validate_json(Path(config).read_text())
+
+
+def default_model_config() -> OpenAIConfig:
+    """Every agent uses gpt-4o; the API key is read from OPENAI_API_KEY."""
+    return OpenAIConfig(model="gpt-4o")
+
+
+def create_prompt_manager(config: StudioConfig) -> PromptManager:
+    """Load the prompts with the show, speakers and sponsors of ``config``."""
+    show, dump = config.show, config.model_dump(mode="json")
+    return PromptManager(
+        config.prompts_dir,
+        language=show.language,
+        min_segments=show.min_segments,
+        max_segments=show.max_segments,
+        show=json.dumps(dump["show"], indent=2),
+        speakers=json.dumps(dump["speakers"], indent=2),
+        sponsors=json.dumps(dump["sponsors"], indent=2),
+    )
+
+
+def curate_content(topic: str, config: StudioConfig | str | Path) -> str:
+    """Research ``topic`` on the web with the ContentCuratorAgent and return the
+    content of the sources it picked, ready for :meth:`PodcastStudio.generate_script`."""
+    prompt = create_prompt_manager(load_config(config)).get_prompt(
+        PromptType.CONTENT_CURATOR
+    )
+    curator = ContentCurator(prompt, default_model_config())
+    return asyncio.run(curator.curate(topic))
 
 
 class PodcastStudio:
@@ -26,24 +64,16 @@ class PodcastStudio:
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.config = config
-
-        show, dump = config.show, config.model_dump(mode="json")
-        self.prompt_manager = PromptManager(
-            config.prompts_dir,
-            language=show.language,
-            min_segments=show.min_segments,
-            max_segments=show.max_segments,
-            show=json.dumps(dump["show"], indent=2),
-            speakers=json.dumps(dump["speakers"], indent=2),
-        )
-        # Every agent uses gpt-4o; the API key is read from OPENAI_API_KEY.
+        self.prompt_manager = create_prompt_manager(config)
         self.agents_manager = AgentsManager(
-            config=OpenAIConfig(model="gpt-4o"), prompt_manager=self.prompt_manager
+            config=default_model_config(),
+            prompt_manager=self.prompt_manager,
+            sponsor_break=bool(config.sponsors),
         )
 
     def generate_script(self, content: str) -> dict[str, Any]:
-        """Generate a podcast script with the agents and return the sections and the
-        conversation transcript."""
+        """Generate a podcast script with the agents and return the sections, the
+        show notes and the conversation transcript."""
         initial_message = self.prompt_manager.get_prompt(PromptType.USER_MESSAGE)
         result = self.agents_manager.run(content, initial_message)
 
@@ -56,7 +86,11 @@ class PodcastStudio:
             )
 
         state = result.state.model_dump(mode="json")
-        return {"sections": state["section_scripts"], "messages": result.transcript}
+        return {
+            "sections": state["section_scripts"],
+            "show_notes": state["show_notes"],
+            "messages": result.transcript,
+        }
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
         """Generate the podcast audio from the script using TTS."""

@@ -9,7 +9,7 @@ from ag2.config import ModelConfig
 from ag2.events import BaseEvent, ToolCallEvent
 from ag2.testing import TestConfig, TrackingConfig
 
-from neuralnoise.models import ContentAnalysis, PodcastScript
+from neuralnoise.models import ContentAnalysis, PodcastScript, ShowNotes
 from neuralnoise.prompt_manager import PromptManager
 from neuralnoise.studio.agents.agents_manager import (
     AgentsManager,
@@ -22,7 +22,9 @@ from neuralnoise.studio.agents.state import (
     CONTENT_SUMMARIZER,
     EDITOR,
     PLANNER,
+    POST_PRODUCER,
     SCRIPT_GENERATOR,
+    SPONSOR,
 )
 
 ANALYSIS: dict[str, Any] = {
@@ -35,6 +37,15 @@ ANALYSIS: dict[str, Any] = {
         {"topic": "intro", "duration": 1.5, "discussion_points": ["hello"]}
     ],
     "controversial_topics": [],
+}
+
+
+NOTES: dict[str, Any] = {
+    "title": "Episode",
+    "description": "About it.",
+    "chapters": ["Intro", "Outro"],
+    "key_takeaways": ["One"],
+    "tags": ["ai"],
 }
 
 
@@ -65,9 +76,18 @@ def prompts_of(config: TrackingConfig) -> list[str]:
     return ["\n".join(call.prompt) for call in config.calls]
 
 
-def run(configs: Mapping[str, ModelConfig], **kwargs: Any) -> WorkflowResult:
-    manager = AgentsManager(configs, PromptManager(), timeout=20, **kwargs)
+def run(
+    configs: Mapping[str, ModelConfig],
+    prompt_manager: PromptManager | None = None,
+    **kwargs: Any,
+) -> WorkflowResult:
+    prompts = prompt_manager or PromptManager()
+    manager = AgentsManager(configs, prompts, timeout=20, **kwargs)
     return manager.run("The source content.", "Write a podcast.")
+
+
+def post_producer() -> TrackingConfig:
+    return scripted(turn("publish_show_notes", show_notes=NOTES))
 
 
 def happy_path() -> dict[str, TrackingConfig]:
@@ -102,6 +122,7 @@ def happy_path() -> dict[str, TrackingConfig]:
             turn("mark_section_as_approved"),
             turn("mark_section_as_approved"),
         ),
+        POST_PRODUCER: post_producer(),
     }
 
 
@@ -120,6 +141,7 @@ def test_agents_write_the_script_through_handoffs() -> None:
     }
     assert state.section_feedbacks == {0: ["Make it shorter."]}
     assert state.current_section_index == 1
+    assert state.show_notes == ShowNotes.model_validate(NOTES)
 
     speakers = [entry["speaker"] for entry in result.transcript]
     assert speakers == [
@@ -139,6 +161,7 @@ def test_agents_write_the_script_through_handoffs() -> None:
         PLANNER,
         SCRIPT_GENERATOR,
         PLANNER,
+        POST_PRODUCER,
     ]
     assert result.transcript[0]["text"] == "Write a podcast."
 
@@ -164,6 +187,10 @@ def test_agent_prompts_show_the_shared_state() -> None:
     assert "0. Intro" in writer_prompts[0]
     assert any("Make it shorter." in prompt for prompt in writer_prompts)
 
+    post_producer_prompt = prompts_of(configs[POST_PRODUCER])[0]
+    assert '"content": "Shorter hi"' in post_producer_prompt
+    assert post_producer_prompt.index('"Intro"') < post_producer_prompt.index('"Outro"')
+
 
 def test_editor_approves_after_max_feedback_rounds() -> None:
     rounds = MAX_FEEDBACK_ROUNDS + 1
@@ -188,6 +215,7 @@ def test_editor_approves_after_max_feedback_rounds() -> None:
                 for n in range(rounds)
             ]
         ),
+        POST_PRODUCER: post_producer(),
     }
 
     result = run(configs)
@@ -196,13 +224,18 @@ def test_editor_approves_after_max_feedback_rounds() -> None:
     assert result.state.section_feedbacks == {
         0: [f"Fix {n}." for n in range(MAX_FEEDBACK_ROUNDS)]
     }
-    assert [e["speaker"] for e in result.transcript][-2:] == [EDITOR, PLANNER]
+    assert [e["speaker"] for e in result.transcript][-3:] == [
+        EDITOR,
+        PLANNER,
+        POST_PRODUCER,
+    ]
 
 
 def test_turn_without_handoffs_stops_at_max_turns() -> None:
     idle = TestConfig("Thinking.", persistent=False)
     configs: dict[str, ModelConfig] = dict.fromkeys(
-        [CONTENT_SUMMARIZER, CONTENT_ANALYZER, SCRIPT_GENERATOR, EDITOR], idle
+        [CONTENT_SUMMARIZER, CONTENT_ANALYZER, SCRIPT_GENERATOR, EDITOR, POST_PRODUCER],
+        idle,
     )
     configs[PLANNER] = TestConfig("Still thinking.")
 
@@ -215,7 +248,7 @@ def test_turn_without_handoffs_stops_at_max_turns() -> None:
 def test_failed_turn_raises() -> None:
     configs: dict[str, ModelConfig] = {
         name: TestConfig("unused")
-        for name in [CONTENT_ANALYZER, PLANNER, SCRIPT_GENERATOR, EDITOR]
+        for name in [CONTENT_ANALYZER, PLANNER, SCRIPT_GENERATOR, EDITOR, POST_PRODUCER]
     }
     configs[CONTENT_SUMMARIZER] = TestConfig(ConnectionError("API is down"))
 
@@ -226,14 +259,74 @@ def test_failed_turn_raises() -> None:
     assert isinstance(error.value.__cause__, ConnectionError)
 
 
-def test_one_config_serves_every_agent() -> None:
+@pytest.mark.parametrize("sponsor_break", [False, True])
+def test_one_config_serves_every_agent(sponsor_break: bool) -> None:
     config = TestConfig("unused")
-    agents = AgentsManager(config, PromptManager()).create_agents("content")
-    assert {agent.name for agent in agents} == {
+    manager = AgentsManager(config, PromptManager(), sponsor_break=sponsor_break)
+    agents = manager.create_agents("content")
+    expected = {
         CONTENT_SUMMARIZER,
         CONTENT_ANALYZER,
         PLANNER,
         SCRIPT_GENERATOR,
         EDITOR,
+        POST_PRODUCER,
     }
+    assert {agent.name for agent in agents} == (
+        expected | {SPONSOR} if sponsor_break else expected
+    )
     assert all(agent.config is config for agent in agents)
+
+
+def test_sponsor_agent_writes_the_sponsor_break() -> None:
+    configs: dict[str, TrackingConfig] = {
+        CONTENT_SUMMARIZER: scripted(turn("submit_content_summary", summary="S")),
+        CONTENT_ANALYZER: scripted(
+            turn("save_content_analysis", content_analysis=ANALYSIS)
+        ),
+        PLANNER: scripted(
+            turn(
+                "generate_execution_plan",
+                execution_plans="0. Intro\n1. Sponsor break\n2. Outro",
+            ),
+            turn("request_sponsor_break", section_index=1),
+            turn("update_current_section_index", section_index=2),
+            turn("wrap_up_podcast"),
+        ),
+        SCRIPT_GENERATOR: scripted(
+            turn("write_podcast_section_script", podcast_script=script(0, "Intro")),
+            turn("write_podcast_section_script", podcast_script=script(2, "Outro")),
+        ),
+        EDITOR: scripted(
+            turn("mark_section_as_approved"), turn("mark_section_as_approved")
+        ),
+        # A wrong section_id: the sponsor break is saved as the current section.
+        SPONSOR: scripted(
+            turn(
+                "write_sponsor_segment",
+                podcast_script=script(7, "Sponsor break", "Thanks, Acme!"),
+            )
+        ),
+        POST_PRODUCER: post_producer(),
+    }
+
+    result = run(
+        configs, PromptManager(sponsors="Acme sells rockets"), sponsor_break=True
+    )
+
+    assert result.close_reason == "finished"
+    assert result.state.section_scripts[1] == PodcastScript.model_validate(
+        script(1, "Sponsor break", "Thanks, Acme!")
+    )
+    assert sorted(result.state.section_scripts) == [0, 1, 2]
+    speakers = [entry["speaker"] for entry in result.transcript]
+    assert speakers[speakers.index(SPONSOR) - 1 : speakers.index(SPONSOR) + 2] == [
+        PLANNER,
+        SPONSOR,
+        PLANNER,
+    ]
+
+    sponsor_prompt = prompts_of(configs[SPONSOR])[0]
+    assert "Acme sells rockets" in sponsor_prompt
+    assert "<previous-section>" in sponsor_prompt
+    assert '"section_title": "Intro"' in sponsor_prompt

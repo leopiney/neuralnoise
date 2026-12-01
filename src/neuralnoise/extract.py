@@ -9,10 +9,12 @@ import asyncio
 import logging
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from firecrawl import AsyncFirecrawl, FirecrawlError
+from firecrawl.types import SearchResultWeb
 from youtube_transcript_api import YouTubeTranscriptApi
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,26 @@ async def load_web_page(url: str) -> str:
         raise ValueError(f"Could not read {url}: the page has no content")
     # Link targets and images are noise for the agents and often half the text.
     return MARKDOWN_LINK.sub(lambda m: "" if m[1] else m[2], content)
+
+
+@dataclass(frozen=True)
+class WebResult:
+    url: str
+    title: str
+    description: str
+
+
+async def search_web(query: str, limit: int = 5) -> list[WebResult]:
+    """Search the web with Firecrawl and return the top ``limit`` results."""
+    try:
+        results = await AsyncFirecrawl().search(query, limit=limit)
+    except FirecrawlError as error:
+        raise ValueError(f"Could not search the web for {query!r}: {error}") from error
+    return [
+        WebResult(result.url, result.title or "", result.description or "")
+        for result in results.web or []
+        if isinstance(result, SearchResultWeb)
+    ]
 
 
 def load_pdf(path: Path) -> str:
@@ -85,7 +107,8 @@ async def load_document(source: Source) -> str:
     raise ValueError(f"Invalid input: {source}")
 
 
-async def _extract_single_source(source: Source) -> str:
+async def extract_source(source: Source) -> str:
+    """Extract the content of one source, wrapped in document markers."""
     logger.info("Extracting content from %s", source)
     content = await load_document(source)
     return f"# Document START: {source}\n\n{content.strip()}\n\n# Document END: {source}\n\n"
@@ -95,7 +118,7 @@ async def aextract_content(extract_from: Source | Sequence[Source]) -> str:
     """Extract the content of one or more sources concurrently, each wrapped in
     document markers."""
     sources = [extract_from] if isinstance(extract_from, str | Path) else extract_from
-    contents = await asyncio.gather(*(_extract_single_source(s) for s in sources))
+    contents = await asyncio.gather(*(extract_source(s) for s in sources))
     return "\n\n".join(contents)
 
 

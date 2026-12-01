@@ -1,6 +1,7 @@
 import shutil
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from typer.testing import CliRunner
@@ -123,3 +124,27 @@ def test_generate_extracts_then_reuses_content(
         ("ep", "from ['a.txt']", Path("config/config_openai.json"), False),
         ("ep", "from ['a.txt']", Path("config/config_openai.json"), True),
     ]
+
+
+def test_generate_curates_content_about_a_topic(
+    in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    curated: list[tuple[str, Path]] = []
+
+    def fake_curate(topic: str, config: Path) -> str:
+        curated.append((topic, config))
+        return f"sources about {topic}"
+
+    monkeypatch.setattr(cli, "extract_content", lambda inputs: f"from {inputs}")
+    monkeypatch.setattr(cli, "curate_content", fake_curate)
+    monkeypatch.setattr(cli, "generate_podcast_episode", MagicMock())
+
+    result = runner.invoke(
+        cli.app, ["generate", "--name", "ep", "--topic", "Rust", "a.txt"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert curated == [("Rust", Path("config/config_openai.json"))]
+    assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == (
+        "from ['a.txt']\n\nsources about Rust"
+    )

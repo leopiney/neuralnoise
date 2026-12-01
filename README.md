@@ -20,6 +20,9 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 ## Features
 
 - 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) agents that hand the work off to each other
+- 🧭 A Content curator that researches a topic on the web and picks the sources for you
+- 💰 Sponsor breaks: a Sponsors agent writes an ad read that segues from the conversation
+- 📝 Show notes (title, description, chapters, key takeaways and tags) from a Post producer
 - 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api) or [OpenAI](https://platform.openai.com/docs/guides/text-to-speech)
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
@@ -90,6 +93,43 @@ Then you can run the application with:
 nn generate --name <name> <url|file> [<url|file>...]
 ```
 
+No sources at hand? Give the Content curator a topic. It searches the web with Firecrawl and
+picks up to three sources for the episode (you can also combine `--topic` with inputs):
+
+```
+nn generate --name <name> --topic "The state of Rust in 2026"
+```
+
+The script is saved to `output/<name>/script.json` and the show notes written by the Post
+producer to `output/<name>/show_notes.md`.
+
+## The AI team
+
+| Agent | What it does |
+| --- | --- |
+| Content curator | With `--topic`: searches the web and picks the sources of the episode |
+| Content analyzer | Summarizes the content and finds the segments worth talking about |
+| Project manager | Plans the sections of the episode and decides when the script is done |
+| Script writer | Writes the dialogue of each section |
+| Script editor | Reviews each section and asks for changes |
+| Sponsors | When the config lists sponsors: writes a sponsor break after the introduction |
+| Post producer | Writes the show notes once the script is finished |
+
+### Sponsors
+
+Add a `sponsors` list to your configuration file and the planner adds a sponsor break right
+after the introduction:
+
+```json
+"sponsors": [
+  {
+    "name": "Acme Cloud",
+    "about": "Acme Cloud runs GPU servers by the minute, with no long-term contract.",
+    "call_to_action": "Go to acme.cloud/neuralnoise for 100 dollars of free credit"
+  }
+]
+```
+
 ## Want to edit the generated script?
 
 The generated script and audio segments are saved in the `output/<name>` folder. To edit the script:
@@ -108,7 +148,7 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [ ] Add local TTS provider
 - [ ] Add podcast generation format options: interview, narrative, etc.
 - [x] Add podcast generation from multiple source files
-- [ ] Add more agent roles to the studio. For example, a "Content Curator" or "Content Researcher" that uses tools to find and curate content before being analyzed. Or a "Sponsor" agent that writes sague into ads sections in the podcast script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)).
+- [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [ ] Add music and sound effects options
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)
 

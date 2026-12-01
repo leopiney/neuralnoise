@@ -1,7 +1,7 @@
 """AgentsManager: runs the podcast-writing agents in an ag2 workflow channel.
 
 The agents route the conversation themselves: every tool returns a ``Handoff`` to the
-next agent (or ``Finish`` to end). A turn that ends without a handoff goes to the
+next agent (or ``Finish`` to end, which only the PostProducerAgent does). A turn that ends without a handoff goes to the
 PlannerAgent, which coordinates the run; the planner's own messages without a handoff
 are instructions for the ScriptGeneratorAgent. (ag2 never routes a turn back to the
 agent that just spoke: the hub does not deliver an envelope to its own sender.)
@@ -39,15 +39,19 @@ from neuralnoise.studio.agents.content_summarizer_agent import (
 )
 from neuralnoise.studio.agents.editor_agent import create_editor_agent
 from neuralnoise.studio.agents.planner_agent import create_planner_agent
+from neuralnoise.studio.agents.post_producer_agent import create_post_producer_agent
 from neuralnoise.studio.agents.script_generator_agent import (
     create_script_generator_agent,
 )
+from neuralnoise.studio.agents.sponsor_agent import create_sponsor_agent
 from neuralnoise.studio.agents.state import (
     CONTENT_ANALYZER,
     CONTENT_SUMMARIZER,
     EDITOR,
     PLANNER,
+    POST_PRODUCER,
     SCRIPT_GENERATOR,
+    SPONSOR,
     shared_context,
 )
 
@@ -90,6 +94,7 @@ class AgentsManager:
         self,
         config: ModelConfig | Mapping[str, ModelConfig],
         prompt_manager: PromptManager,
+        sponsor_break: bool = False,
         max_turns: int = 200,
         timeout: float = 3600.0,
     ) -> None:
@@ -97,11 +102,14 @@ class AgentsManager:
         Args:
             config: Model configuration for every agent, or one per agent name.
             prompt_manager: Source of the agents' system prompts.
+            sponsor_break: Add the SponsorAgent, which writes an ad read (the show
+                has sponsors).
             max_turns: Maximum number of turns before the run is stopped.
             timeout: Maximum number of seconds the whole run may take.
         """
         self.config = config
         self.prompt_manager = prompt_manager
+        self.sponsor_break = sponsor_break
         self.max_turns = max_turns
         self.timeout = timeout
 
@@ -112,7 +120,7 @@ class AgentsManager:
 
     def create_agents(self, content: str) -> list[Agent[Any]]:
         prompt = self.prompt_manager.get_prompt
-        return [
+        agents = [
             create_content_summarizer_agent(
                 prompt(PromptType.CONTENT_SUMMARIZER),
                 content,
@@ -121,12 +129,26 @@ class AgentsManager:
             create_content_analyzer_agent(
                 prompt(PromptType.CONTENT_ANALYZER), self._config_for(CONTENT_ANALYZER)
             ),
-            create_planner_agent(prompt(PromptType.PLANNER), self._config_for(PLANNER)),
+            create_planner_agent(
+                prompt(PromptType.PLANNER),
+                self._config_for(PLANNER),
+                sponsor_break=self.sponsor_break,
+            ),
             create_script_generator_agent(
                 prompt(PromptType.SCRIPT_GENERATOR), self._config_for(SCRIPT_GENERATOR)
             ),
             create_editor_agent(prompt(PromptType.EDITOR), self._config_for(EDITOR)),
+            create_post_producer_agent(
+                prompt(PromptType.POST_PRODUCER), self._config_for(POST_PRODUCER)
+            ),
         ]
+        if self.sponsor_break:
+            agents.append(
+                create_sponsor_agent(
+                    prompt(PromptType.SPONSOR), self._config_for(SPONSOR)
+                )
+            )
+        return agents
 
     def run(self, content: str, initial_message: str) -> WorkflowResult:
         """Write the podcast script for ``content``."""

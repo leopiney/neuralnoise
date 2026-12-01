@@ -37,9 +37,18 @@ class Show(BaseModel):
     max_segments: int = 10
 
 
+class Sponsor(BaseModel):
+    name: str
+    about: str
+    call_to_action: str = Field(
+        ..., description="What the hosts ask listeners to do, e.g. a URL or promo code"
+    )
+
+
 class StudioConfig(BaseModel):
     show: Show
     speakers: dict[str, Speaker]
+    sponsors: list[Sponsor] = []
     prompts_dir: Path | None = None
 
 
@@ -75,6 +84,28 @@ class PodcastScript(BaseModel):
     segments: list[ScriptSegment]
 
 
+class ShowNotes(BaseModel):
+    """Episode notes the PostProducerAgent writes for podcast apps and websites."""
+
+    title: str
+    description: str
+    chapters: list[str] = Field(..., description="One chapter title per section")
+    key_takeaways: list[str]
+    tags: list[str]
+
+    def to_markdown(self) -> str:
+        def bullets(items: list[str]) -> str:
+            return "\n".join(f"- {item}" for item in items)
+
+        chapters = "\n".join(f"{n}. {c}" for n, c in enumerate(self.chapters, 1))
+        return (
+            f"# {self.title}\n\n{self.description}\n\n"
+            f"## Chapters\n\n{chapters}\n\n"
+            f"## Key takeaways\n\n{bullets(self.key_takeaways)}\n\n"
+            f"Tags: {', '.join(self.tags)}\n"
+        )
+
+
 class SharedContext(BaseModel):
     """State the agents share while writing the script."""
 
@@ -84,3 +115,4 @@ class SharedContext(BaseModel):
     current_section_index: int = 0
     section_scripts: dict[int, PodcastScript] = {}
     section_feedbacks: dict[int, list[str]] = {}
+    show_notes: ShowNotes | None = None

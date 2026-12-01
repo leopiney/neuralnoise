@@ -3,7 +3,13 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from neuralnoise.models import SharedContext, Show, StudioConfig, VoiceSettings
+from neuralnoise.models import (
+    SharedContext,
+    Show,
+    ShowNotes,
+    StudioConfig,
+    VoiceSettings,
+)
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
@@ -32,3 +38,26 @@ def test_shared_context_section_keys_are_ints_in_python_and_strings_in_json() ->
     context = SharedContext.model_validate({"section_feedbacks": {"2": ["Shorter."]}})
     assert context.section_feedbacks == {2: ["Shorter."]}
     assert context.model_dump(mode="json")["section_feedbacks"] == {"2": ["Shorter."]}
+
+
+def test_show_notes_markdown() -> None:
+    notes = ShowNotes(
+        title="Rust in 2026",
+        description="What changed.",
+        chapters=["Intro", "Sponsor break", "Wrap-up"],
+        key_takeaways=["It is fast.", "It is safe."],
+        tags=["rust", "programming"],
+    )
+    assert notes.to_markdown() == (
+        "# Rust in 2026\n\nWhat changed.\n\n"
+        "## Chapters\n\n1. Intro\n2. Sponsor break\n3. Wrap-up\n\n"
+        "## Key takeaways\n\n- It is fast.\n- It is safe.\n\n"
+        "Tags: rust, programming\n"
+    )
+
+
+def test_studio_config_has_no_sponsors_by_default() -> None:
+    config = StudioConfig.model_validate_json(
+        (CONFIG_DIR / "config_openai.json").read_text()
+    )
+    assert config.sponsors == []
