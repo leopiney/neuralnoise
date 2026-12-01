@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -45,7 +46,7 @@ def load_pdf(path: Path) -> Document:
 def parse_html(html: str) -> Document:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.title.string if soup.title else None
-    return Document(soup.get_text(), title.strip() if title else None)
+    return Document(soup.get_text("\n", strip=True), title.strip() if title else None)
 
 
 def download_web_page(url: str) -> Document:
@@ -75,34 +76,36 @@ def load_youtube_transcript(video_id: str) -> Document:
     return Document(" ".join(snippet.text for snippet in transcript))
 
 
-async def crawl(url: str, css_selector: str | None) -> CrawlResultContainer:
+async def crawl(url: str, css_selector: str = "article") -> CrawlResultContainer:
+    """Read ``url`` in a headless browser, inside ``css_selector`` when it matches."""
     from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
 
     async with AsyncWebCrawler(config=BrowserConfig(verbose=False)) as crawler:
-        return await crawler.arun(
+        result = await crawler.arun(
             url, config=CrawlerRunConfig(css_selector=css_selector)
         )
+        if not result.markdown:
+            result = await crawler.arun(url, config=CrawlerRunConfig())
+        return result
 
 
-async def load_web_page(url: str, css_selector: str | None = "article") -> Document:
-    """Read a web page with Crawl4AI, falling back to a plain download.
+async def load_web_page(url: str) -> Document:
+    """Read a web page with Crawl4AI, or download it without a browser when Crawl4AI
+    cannot read it (for example, before `crawl4ai-setup` installed the browser)."""
+    from playwright.async_api import Error as BrowserError
 
-    The page is read inside ``css_selector`` first, then as a whole when the
-    selector matches nothing.
-    """
-    result = await crawl(url, css_selector)
-    if not result.markdown and css_selector is not None:
-        result = await crawl(url, None)
+    try:
+        result = await crawl(url)
+        if result.success and result.markdown:
+            return Document(str(result.markdown), (result.metadata or {}).get("title"))
+        reason = result.error_message
+    except BrowserError as error:
+        reason = str(error)
 
-    if not result.success or not result.markdown:
-        logger.warning(
-            "Crawl4AI could not read %s (%s). Downloading it without a browser.",
-            url,
-            result.error_message,
-        )
-        return await asyncio.to_thread(download_web_page, url)
-
-    return Document(str(result.markdown), (result.metadata or {}).get("title"))
+    logger.warning(
+        "Crawl4AI could not read %s (%s). Downloading it instead.", url, reason
+    )
+    return await asyncio.to_thread(download_web_page, url)
 
 
 async def load_document(source: Source) -> Document:
@@ -129,23 +132,13 @@ async def _extract_single_source(source: Source) -> str:
     )
 
 
-def _as_list(
-    extract_from: Source | list[str] | list[Path] | list[Source],
-) -> list[Source]:
-    return list(extract_from) if isinstance(extract_from, list) else [extract_from]
-
-
-async def aextract_content(
-    extract_from: Source | list[str] | list[Path] | list[Source],
-) -> str:
+async def aextract_content(extract_from: Source | Sequence[Source]) -> str:
     """Extract the content of one or more sources, each wrapped in document markers."""
-    sources = _as_list(extract_from)
+    sources = [extract_from] if isinstance(extract_from, str | Path) else extract_from
     contents = await asyncio.gather(*(_extract_single_source(s) for s in sources))
     return "\n\n".join(contents)
 
 
-def extract_content(
-    extract_from: Source | list[str] | list[Path] | list[Source],
-) -> str:
+def extract_content(extract_from: Source | Sequence[Source]) -> str:
     """Sync version of :func:`aextract_content`."""
     return asyncio.run(aextract_content(extract_from))

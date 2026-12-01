@@ -9,10 +9,9 @@ from neuralnoise.studio.agents.state import (
     CONTENT_SUMMARIZER,
     EDITOR,
     SCRIPT_GENERATOR,
-    section_key,
+    render,
+    save,
     shared_context,
-    to_json,
-    update_context,
 )
 
 
@@ -24,13 +23,15 @@ def create_script_generator_agent(
     def prompt(state: ChannelStateInject) -> str:
         context = shared_context(state)
         index = context.current_section_index
-        return (
-            f"{system_prompt}\n\n"
-            f"<execution-plan>\n{context.execution_plans}\n</execution-plan>\n"
-            f"<content-analysis>\n{to_json(context.content_analysis)}\n</content-analysis>\n"
-            f"<current-section-index>{index}</current-section-index>\n"
-            f"<current-draft>\n{to_json(context.section_scripts.get(index))}\n</current-draft>\n"
-            f"<editor-feedback>\n{to_json(context.section_feedbacks.get(index, []))}\n</editor-feedback>"
+        return render(
+            system_prompt,
+            {
+                "execution-plan": context.execution_plans,
+                "content-analysis": context.content_analysis,
+                "current-section-index": str(index),
+                "current-draft": context.section_scripts.get(index),
+                "editor-feedback": context.section_feedbacks.get(index, []),
+            },
         )
 
     def ask_content_summarizer_agent(question: str) -> Handoff:
@@ -44,17 +45,13 @@ def create_script_generator_agent(
         channel: ChannelInject,
     ) -> Handoff:
         """Save the script of a section and hand it to the EditorAgent for review."""
-        scripts = {
-            section_key(index): script
-            for index, script in shared_context(state).section_scripts.items()
-        }
-        section_id = podcast_script.section_id
-        scripts[section_key(section_id)] = podcast_script.model_dump(mode="json")
-        await update_context(
-            channel, {"section_scripts": scripts, "current_section_index": section_id}
-        )
+        context = shared_context(state)
+        context.current_section_index = podcast_script.section_id
+        context.section_scripts[podcast_script.section_id] = podcast_script
+        await save(channel, context, "section_scripts", "current_section_index")
         return Handoff(
-            target=EDITOR, reason=f"Section {section_id} is written. Please review it."
+            target=EDITOR,
+            reason=f"Section {podcast_script.section_id} is written. Please review it.",
         )
 
     return Agent(

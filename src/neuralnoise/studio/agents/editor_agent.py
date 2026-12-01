@@ -8,10 +8,9 @@ from neuralnoise.studio.agents.state import (
     EDITOR,
     PLANNER,
     SCRIPT_GENERATOR,
-    section_key,
+    render,
+    save,
     shared_context,
-    to_json,
-    update_context,
 )
 
 MAX_FEEDBACK_ROUNDS = 3
@@ -24,11 +23,13 @@ def create_editor_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
     def prompt(state: ChannelStateInject) -> str:
         context = shared_context(state)
         index = context.current_section_index
-        return (
-            f"{system_prompt}\n\n"
-            f"<current-section-index>{index}</current-section-index>\n"
-            f"<section-script>\n{to_json(context.section_scripts.get(index))}\n</section-script>\n"
-            f"<previous-feedback>\n{to_json(context.section_feedbacks.get(index, []))}\n</previous-feedback>"
+        return render(
+            system_prompt,
+            {
+                "current-section-index": str(index),
+                "section-script": context.section_scripts.get(index),
+                "previous-feedback": context.section_feedbacks.get(index, []),
+            },
         )
 
     async def provide_script_feedback(
@@ -37,16 +38,11 @@ def create_editor_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
         """Send feedback on the current section to the ScriptGeneratorAgent. A
         section gets at most 3 rounds of feedback; after that it is approved."""
         context = shared_context(state)
-        index = context.current_section_index
-        feedbacks = {
-            section_key(i): list(items)
-            for i, items in context.section_feedbacks.items()
-        }
-        rounds = feedbacks.setdefault(section_key(index), [])
+        rounds = context.section_feedbacks.setdefault(context.current_section_index, [])
         if len(rounds) >= MAX_FEEDBACK_ROUNDS:
             return mark_section_as_approved()
         rounds.append(section_feedback)
-        await update_context(channel, {"section_feedbacks": feedbacks})
+        await save(channel, context, "section_feedbacks")
         return Handoff(target=SCRIPT_GENERATOR, reason=section_feedback)
 
     def mark_section_as_approved() -> Handoff:

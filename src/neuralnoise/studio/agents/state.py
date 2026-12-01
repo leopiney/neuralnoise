@@ -1,15 +1,15 @@
 """Shared state of a podcast-writing run.
 
 The agents talk in an ag2 workflow channel. Each agent only sees a short window of
-the conversation, so everything the next agent needs (summary, analysis, plan,
-scripts, feedback) lives in the channel's context variables. Tools write it with
-:func:`update_context`; prompts read it back through :func:`shared_context`.
+the conversation, so everything the next agent needs lives in the channel's context
+variables as a :class:`SharedContext`: tools write it with :func:`save`, and prompts
+show it with :func:`render`.
 """
 
-import json
 from typing import Any
 
-from ag2.network import EV_CONTEXT_SET
+from ag2.network.workflow_helpers import set_context
+from pydantic import TypeAdapter
 
 from neuralnoise.models import SharedContext
 
@@ -19,25 +19,25 @@ PLANNER = "PlannerAgent"
 SCRIPT_GENERATOR = "ScriptGeneratorAgent"
 EDITOR = "EditorAgent"
 
-
-async def update_context(channel: Any, values: dict[str, Any]) -> None:
-    """Set workflow context variables on ``channel`` (an ag2 ``Channel``).
-
-    ``values`` must be JSON-serialisable (use ``model_dump(mode="json")``).
-    """
-    await channel.send("", event_type=EV_CONTEXT_SET, event_data={"set": values})
+_ANY = TypeAdapter(Any)
 
 
 def shared_context(state: Any) -> SharedContext:
     """Read the shared state from a workflow channel state (``WorkflowState``)."""
-    context_vars = getattr(state, "context_vars", None) or {}
-    return SharedContext.model_validate(context_vars)
+    return SharedContext.model_validate(getattr(state, "context_vars", None) or {})
 
 
-def section_key(index: int) -> str:
-    """Context variables are JSON, so section indices are stored as strings."""
-    return str(index)
+async def save(channel: Any, context: SharedContext, *fields: str) -> None:
+    """Write ``fields`` of ``context`` to the workflow ``channel``."""
+    values = context.model_dump(mode="json", include=set(fields))
+    for key, value in values.items():
+        await set_context(channel, key, value)
 
 
-def to_json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2)
+def render(system_prompt: str, sections: dict[str, Any]) -> str:
+    """Append each section to the prompt as ``<tag>value</tag>``."""
+    blocks = [
+        f"<{tag}>\n{value if isinstance(value, str) else _ANY.dump_json(value, indent=2).decode()}\n</{tag}>"
+        for tag, value in sections.items()
+    ]
+    return "\n\n".join([system_prompt, *blocks])

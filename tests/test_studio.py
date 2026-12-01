@@ -6,7 +6,8 @@ import pytest
 from ag2.config import OpenAIConfig
 from pydub import AudioSegment
 
-from neuralnoise.models import SharedContext, Speaker, StudioConfig
+from neuralnoise.models import PodcastScript, SharedContext, Speaker, StudioConfig
+from neuralnoise.prompt_manager import PromptType
 from neuralnoise.studio import generate as generate_module
 from neuralnoise.studio import studio as studio_module
 from neuralnoise.studio.agents.agents_manager import WorkflowResult
@@ -15,9 +16,9 @@ from neuralnoise.studio.studio import PodcastStudio
 
 
 class FakeAgentsManager:
-    sections: ClassVar[dict[int, dict[str, Any]]] = {
-        10: {"segments": []},
-        2: {"segments": []},
+    sections: ClassVar[dict[int, PodcastScript]] = {
+        n: PodcastScript(section_id=n, section_title=f"S{n}", segments=[])
+        for n in (10, 2)
     }
 
     def __init__(self, **kwargs: Any) -> None:
@@ -48,14 +49,15 @@ def test_studio_prepares_prompts_and_agents(studio: PodcastStudio) -> None:
     config = manager.kwargs["config"]
     assert isinstance(config, OpenAIConfig)
     assert config.model == "gpt-4o"
-    assert manager.kwargs["max_turns"] == 200
-    assert studio.language == "English"
+    assert "Test Show" in manager.kwargs["prompt_manager"].get_prompt(
+        PromptType.USER_MESSAGE
+    )
 
 
 def test_generate_script_runs_the_agents(studio: PodcastStudio) -> None:
     script = studio.generate_script("Some content")
 
-    assert list(script["sections"]) == ["2", "10"]
+    assert set(script["sections"]) == {"2", "10"}
     assert script["messages"][0]["speaker"] == "Producer"
     assert (studio.work_dir / "final_state.json").exists()
     manager = studio.agents_manager

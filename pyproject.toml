@@ -34,13 +34,11 @@ dependencies = [
     "ag2[openai]>=1.4.0",
     # pydub imports audioop, which Python 3.13 removed.
     "audioop-lts>=0.2.2; python_version >= '3.13'",
-    "backoff>=2.2.1",
     "beautifulsoup4>=4.15.0",
     "crawl4ai>=0.9.6",
     "elevenlabs>=2.80.0",
-    # Every hume release on PyPI is yanked; uv only installs a yanked release pinned with ==.
-    "hume==0.14.1",
     "openai>=3.61.0",
+    "playwright>=1.65.2",
     "pydantic>=2.14.4",
     "pydub>=0.25.1",
     "pymupdf>=2.2",
@@ -95,7 +93,7 @@ dev = [
 ]
 
 [tool.ruff]
-extend-exclude = [".agents", ".claude", "**/_generated"]
+extend-exclude = [".agents", ".claude"]
 
 [tool.ruff.lint]
 # Ruff's defaults (E4, E7, E9, F) plus the rules below.
@@ -123,7 +121,6 @@ max-complexity = 15
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["T20", "S101"]
-"scripts/**" = ["T20"]
 
 [tool.mypy]
 strict = true
@@ -137,12 +134,9 @@ untyped_calls_exclude = ["pymupdf"]
 testpaths = ["tests"]
 addopts = ["--cov", "--cov-report=term-missing:skip-covered"]
 
-# Coverage is gated where unit tests are the proof: the logic layers. Files whose only job is
-# to drive an external service are integration surfaces and go in `omit`.
 [tool.coverage.run]
 source = ["src/neuralnoise"]
 branch = true
-omit = []
 
 [tool.coverage.report]
 fail_under = 85
@@ -174,10 +168,8 @@ DEP002 = ["audioop-lts"]
 # Architecture gate (import-linter): fails on import cycles and on imports that point up the
 # layer stack. Run by `uv run lint-imports`, the pre-commit hook and CI.
 #
-# `layers` is the placeholder to fill in: module names under the root package, ordered from
-# the top layer to the bottom one, for example ["app", "services", "domain"]. A layer may
-# import the layers below it, never one above. With `layers` left empty the layers contract
-# checks nothing and only the acyclic contract can fail.
+# `layers` lists modules under the root package from the top layer to the bottom one. A layer
+# may import the layers below it, never one above.
 [tool.importlinter]
 root_package = "neuralnoise"
 

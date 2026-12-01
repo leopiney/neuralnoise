@@ -16,7 +16,7 @@ The app and tests need FFmpeg for pydub (Debian/Ubuntu: `sudo apt-get install ff
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
 | Function complexity | `uv run complexipy` (cognitive); Ruff `C901` and `PLR091x` (cyclomatic, size) | a function is above a limit |
 | Duplication | `uv run pre-commit run jscpd --all-files` (`.jscpd.json`) | duplication is above `threshold` % |
-| Import boundaries | `uv run lint-imports` (import-linter, `[tool.importlinter]`) | an import cycle, or an import from a layer above (layers listed in `layers`; empty by default, so only cycles fail) |
+| Import boundaries | `uv run lint-imports` (import-linter, `[tool.importlinter]`) | an import cycle, or an import from a layer above (layers listed in `layers`: cli → studio → extract, tts, prompt_manager → models, utils) |
 | Dead code | `uv run vulture` | an unused function, class, variable or import |
 | Dependencies | `uv run deptry .` | an unused, missing or transitive dependency |
 

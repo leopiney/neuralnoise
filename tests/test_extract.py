@@ -1,11 +1,13 @@
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Self
 
+import crawl4ai
 import pymupdf
 import pytest
 import requests
+from playwright.async_api import Error as BrowserError
 from youtube_transcript_api import YouTubeTranscriptApi
 
 from neuralnoise import extract
@@ -94,30 +96,55 @@ def test_youtube_url_reads_the_transcript(monkeypatch: pytest.MonkeyPatch) -> No
     assert fetched == ["dQw4w9WgXcQ"]
 
 
-def test_web_page_uses_crawl4ai(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_crawl_retries_without_the_selector(monkeypatch: pytest.MonkeyPatch) -> None:
     selectors: list[str | None] = []
 
-    async def fake_crawl(url: str, css_selector: str | None) -> Any:
-        selectors.append(css_selector)
-        return crawl_result(None if css_selector else "# Markdown")
+    class FakeCrawler:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            pass
+
+        async def arun(self, url: str, config: Any) -> Any:
+            selectors.append(config.css_selector)
+            return crawl_result(None if config.css_selector else "# Markdown")
+
+    monkeypatch.setattr(crawl4ai, "AsyncWebCrawler", FakeCrawler)
+    result = asyncio.run(extract.crawl("https://example.com/post"))
+
+    assert selectors == ["article", None]
+    assert result.markdown == "# Markdown"
+
+
+def test_web_page_uses_crawl4ai(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_crawl(url: str) -> Any:
+        return crawl_result("# Markdown")
 
     monkeypatch.setattr(extract, "crawl", fake_crawl)
     document = asyncio.run(load_document("https://example.com/post"))
-
-    assert selectors == ["article", None]
     assert document == Document("# Markdown", "Crawled")
 
 
-def test_web_page_falls_back_to_a_plain_download(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def failed_crawl(url: str, css_selector: str | None) -> Any:
-        return crawl_result(None, success=False)
+async def unsuccessful_crawl(url: str) -> Any:
+    return crawl_result(None, success=False)
 
+
+async def browser_not_installed(url: str) -> Any:
+    raise BrowserError("Executable doesn't exist")
+
+
+@pytest.mark.parametrize("failing_crawl", [unsuccessful_crawl, browser_not_installed])
+def test_web_page_falls_back_to_a_plain_download(
+    monkeypatch: pytest.MonkeyPatch, failing_crawl: Any
+) -> None:
     def fake_get(url: str, timeout: int) -> Any:
         return SimpleNamespace(text=HTML, raise_for_status=lambda: None)
 
-    monkeypatch.setattr(extract, "crawl", failed_crawl)
+    monkeypatch.setattr(extract, "crawl", failing_crawl)
     monkeypatch.setattr(requests, "get", fake_get)
     document = asyncio.run(load_document("https://example.com/post"))
 

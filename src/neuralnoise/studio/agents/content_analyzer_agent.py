@@ -8,8 +8,9 @@ from neuralnoise.models import ContentAnalysis
 from neuralnoise.studio.agents.state import (
     CONTENT_ANALYZER,
     PLANNER,
+    render,
+    save,
     shared_context,
-    update_context,
 )
 
 
@@ -20,16 +21,17 @@ def create_content_analyzer_agent(
 
     def prompt(state: ChannelStateInject) -> str:
         summary = shared_context(state).content_summary or ""
-        return f"{system_prompt}\n\n<content-summary>\n{summary}\n</content-summary>"
+        return render(system_prompt, {"content-summary": summary})
 
     async def save_content_analysis(
-        content_analysis: ContentAnalysis, channel: ChannelInject
+        content_analysis: ContentAnalysis,
+        state: ChannelStateInject,
+        channel: ChannelInject,
     ) -> Handoff:
-        """Save the content analysis to the shared state and hand over to the
-        PlannerAgent."""
-        await update_context(
-            channel, {"content_analysis": content_analysis.model_dump(mode="json")}
-        )
+        """Save the content analysis and hand over to the PlannerAgent."""
+        context = shared_context(state)
+        context.content_analysis = content_analysis
+        await save(channel, context, "content_analysis")
         return Handoff(
             target=PLANNER,
             reason="Content analysis saved. Plan the sections of the podcast.",

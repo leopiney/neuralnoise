@@ -1,17 +1,6 @@
-from collections.abc import Iterator
-
 import pytest
 
 from neuralnoise.models import StudioConfig
-from neuralnoise.prompt_manager import PromptManager
-
-
-@pytest.fixture(autouse=True)
-def reset_prompt_manager() -> Iterator[None]:
-    """PromptManager is a process-wide singleton; give each test a fresh one."""
-    PromptManager._instance = None
-    yield
-    PromptManager._instance = None
 
 
 @pytest.fixture
