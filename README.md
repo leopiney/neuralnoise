@@ -63,9 +63,6 @@ NeuralNoise needs Python 3.11 and [FFmpeg](https://ffmpeg.org/) (used to read an
    pip install .
    ```
 
-   To read web pages with a headless browser, install the browser once with
-   `crawl4ai-setup`. Without it, pages are downloaded as plain HTML.
-
 2. Set up your API keys:
 
    - Create a `.env` file in the project root

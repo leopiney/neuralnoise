@@ -34,18 +34,15 @@ dependencies = [
     "ag2[openai]>=1.4.0",
     # pydub imports audioop, which Python 3.13 removed.
     "audioop-lts>=0.2.2; python_version >= '3.13'",
-    "beautifulsoup4>=4.15.0",
-    "crawl4ai>=0.9.6",
     "elevenlabs>=2.80.0",
     "openai>=3.61.0",
-    "playwright>=1.65.2",
     "pydantic>=2.14.4",
     "pydub>=0.25.1",
-    "pymupdf>=2.2",
+    "pymupdf4llm>=2.2",
     "python-dotenv>=1.2.4",
-    "requests>=2.34.2",
     "tabulate>=0.10.0",
     "tqdm>=4.70.1",
+    "trafilatura>=2.4.0",
     "typer>=0.29.3",
     "youtube-transcript-api>=1.2.5",
 ]
@@ -87,7 +84,6 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
-    "types-requests>=2.33.0.20261030",
     "types-tabulate>=0.10.0.20261006",
     "vulture>=2.16",
 ]
@@ -125,10 +121,8 @@ max-complexity = 15
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
-# Several third-party dependencies (pydub, crawl4ai) ship no type stubs.
+# Some third-party dependencies (pydub, pymupdf4llm) ship no type stubs.
 ignore_missing_imports = true
-# pymupdf ships partial annotations; its Document constructor is untyped.
-untyped_calls_exclude = ["pymupdf"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

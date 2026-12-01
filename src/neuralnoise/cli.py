@@ -63,7 +63,11 @@ def generate(
             raise typer.Exit(1)
 
         typer.secho(f"Extracting content from inputs {input}", fg=typer.colors.YELLOW)
-        content = extract_content(input)
+        try:
+            content = extract_content(input)
+        except ValueError as error:
+            typer.secho(str(error), fg=typer.colors.RED)
+            raise typer.Exit(1) from error
 
         with open(content_path, "w") as f:
             f.write(content)

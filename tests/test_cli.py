@@ -92,6 +92,12 @@ def test_generate_requires_input() -> None:
     assert "No input provided" in result.output
 
 
+def test_generate_reports_unreadable_sources() -> None:
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "not-a-source"])
+    assert result.exit_code == 1
+    assert "Invalid input: not-a-source" in result.output
+
+
 def test_generate_extracts_then_reuses_content(
     in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
