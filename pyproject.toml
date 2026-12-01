@@ -22,15 +22,18 @@ classifiers = [
   "Programming Language :: Python",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3 :: Only",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Topic :: Multimedia :: Sound/Audio",
   "Topic :: Multimedia :: Sound/Audio :: Speech"
 ]
 
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.11,<3.14"
 dependencies = [
     "ag2[openai]>=1.4.0",
+    # pydub imports audioop, which Python 3.13 removed.
+    "audioop-lts>=0.2.2; python_version >= '3.13'",
     "backoff>=2.2.1",
     "beautifulsoup4>=4.15.0",
     "crawl4ai>=0.9.6",
@@ -163,6 +166,10 @@ exclude = ["*/models.py"]
 known_first_party = ["neuralnoise"]
 # Installed agent skills are not project code; the example notebook is not shipped.
 extend_exclude = ['\.agents', '\.claude', 'examples']
+
+[tool.deptry.per_rule_ignores]
+# audioop-lts provides the `audioop` module that pydub imports on Python 3.13+.
+DEP002 = ["audioop-lts"]
 
 # Architecture gate (import-linter): fails on import cycles and on imports that point up the
 # layer stack. Run by `uv run lint-imports`, the pre-commit hook and CI.
