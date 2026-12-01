@@ -5,8 +5,8 @@ runs the same hooks over the whole tree on every pull request and every push to 
 `uv run pre-commit run --all-files` before you say a change is done. After cloning, run
 `uv sync && uv run pre-commit install` once, and `npx skills experimental_install` to restore
 the agent skills pinned in `skills-lock.json` (the skill folders are not committed).
-`uv sync` needs the ALSA headers and PortAudio for `hume[microphone]` (Debian/Ubuntu:
-`sudo apt-get install libasound2-dev libportaudio2`; macOS: `brew install portaudio`).
+The app and tests need FFmpeg for pydub (Debian/Ubuntu: `sudo apt-get install ffmpeg`; macOS:
+`brew install ffmpeg`).
 
 | Gate | Command | Fails when |
 | --- | --- | --- |

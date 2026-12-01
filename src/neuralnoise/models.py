@@ -107,6 +107,9 @@ class PodcastScript(BaseModel):
 class SharedContext(BaseModel):
     """Manages shared state for content processing and section management."""
 
+    content_summary: str | None = Field(
+        default=None, description="Summary of the source content"
+    )
     content_analysis: dict[str, Any] | None = Field(
         default=None, description="Analysis results of the processed content"
     )

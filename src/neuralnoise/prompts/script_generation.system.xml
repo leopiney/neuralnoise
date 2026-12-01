@@ -5,13 +5,15 @@
   </context>
   <output-format>
     <instructions>
-      Format the script as a JSON object conforming to the PodcastScript interface.
-      Provide the complete updated script after each revision.
+      Save the script of the section by calling `write_podcast_section_script` with a
+      PodcastScript whose section_id is the current section index. Provide the complete updated
+      script after each revision.
     </instructions>
   </output-format>
 
   <additional-information>
-    Ask any relevant information from the ContentSummarizerAgent to make the script more accurate.
+    Ask the ContentSummarizerAgent for any relevant information to make the script more accurate
+    by calling `ask_content_summarizer_agent`.
   </additional-information>
 
   <instructions>

@@ -20,7 +20,6 @@ classifiers = [
   "License :: OSI Approved :: MIT License",
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3 :: Only",
@@ -29,27 +28,25 @@ classifiers = [
   "Topic :: Multimedia :: Sound/Audio :: Speech"
 ]
 
-requires-python = ">=3.10,<3.12"
+requires-python = ">=3.11,<3.12"
 dependencies = [
-    "ag2[rag]>=0.7.6",
+    "ag2[openai]>=1.4.0",
     "backoff>=2.2.1",
-    "beautifulsoup4>=4.12.3",
-    "crawl4ai==0.4.0",
-    "elevenlabs>=1.10.0",
-    "hume[microphone]>=0.4.2",
-    "langchain-community>=0.3.3",
-    "langchain-core>=0.3.40",
-    "lxml>=5.3.0",
-    "openai>=1.52.2",
-    "pydantic>=2.9.2",
+    "beautifulsoup4>=4.15.0",
+    "crawl4ai>=0.9.6",
+    "elevenlabs>=2.80.0",
+    # Every hume release on PyPI is yanked; uv only installs a yanked release pinned with ==.
+    "hume==0.14.1",
+    "openai>=3.61.0",
+    "pydantic>=2.14.4",
     "pydub>=0.25.1",
-    "pymupdf>=1.24.12",
-    "python-dotenv>=1.0.1",
-    "requests>=2.32.3",
-    "tabulate>=0.9.0",
-    "tqdm>=4.66.5",
-    "typer>=0.12.5",
-    "youtube-transcript-api>=0.6.2",
+    "pymupdf>=2.2",
+    "python-dotenv>=1.2.4",
+    "requests>=2.34.2",
+    "tabulate>=0.10.0",
+    "tqdm>=4.70.1",
+    "typer>=0.29.3",
+    "youtube-transcript-api>=1.2.5",
 ]
 
 [project.scripts]
@@ -57,8 +54,7 @@ nn = "neuralnoise.cli:app"
 
 [project.optional-dependencies]
 local = [
-    "docker>=7.1.0",
-    "ollama>=0.4.4",
+    "ag2[ollama]>=1.4.0",
 ]
 
 [build-system]
@@ -81,17 +77,17 @@ include = [
 dev = [
     "complexipy>=9.0.0",
     "deptry>=0.25.1",
-    "import-linter==2.15",
+    "import-linter==2.17",
     "ipdb>=0.13.13",
-    "ipykernel>=6.29.5",
-    "ipython>=8.28.0",
-    "mypy>=1.13.0",
-    "pre-commit>=4.6.2",
-    "pytest>=8.3.3",
+    "ipykernel>=7.4.0",
+    "ipython>=9.19.1",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.7.0",
+    "ruff>=0.17.6",
     "types-requests>=2.33.0.20261030",
-    "types-tabulate>=0.9.0.20240106",
+    "types-tabulate>=0.10.0.20261006",
     "vulture>=2.16",
 ]
 
@@ -129,8 +125,10 @@ max-complexity = 15
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
-# Most third-party dependencies (ag2, pydub, langchain loaders, hume) ship no type stubs.
+# Several third-party dependencies (pydub, crawl4ai) ship no type stubs.
 ignore_missing_imports = true
+# pymupdf ships partial annotations; its Document constructor is untyped.
+untyped_calls_exclude = ["pymupdf"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -154,8 +152,8 @@ max-complexity-allowed = 15
 paths = ["src", "tests"]
 min_confidence = 60
 ignore_decorators = ["@pytest.fixture", "@app.command"]
-# langchain's BaseLoader.aload() calls this override.
-ignore_names = ["alazy_load"]
+# ag2 calls hub listener hooks by name.
+ignore_names = ["on_turn_failed"]
 # Pydantic schema module: most fields are read only by serialization and by the LLM
 # response_format, so vulture reports them as unused.
 exclude = ["*/models.py"]
@@ -165,23 +163,6 @@ exclude = ["*/models.py"]
 known_first_party = ["neuralnoise"]
 # Installed agent skills are not project code; the example notebook is not shipped.
 extend_exclude = ['\.agents', '\.claude', 'examples']
-# ag2 installs the `autogen` module.
-package_module_name_map = { ag2 = "autogen" }
-
-[tool.deptry.per_rule_ignores]
-# Never imported by name, but needed at runtime:
-# - beautifulsoup4, lxml: BSHTMLLoader parses fallback web pages with them.
-# - pymupdf: PyMuPDFLoader reads PDF inputs with it.
-# - youtube-transcript-api: YoutubeLoader fetches transcripts with it.
-# - docker, ollama: the `local` extra, used by ag2 for local code execution and Ollama models.
-DEP002 = [
-    "beautifulsoup4",
-    "lxml",
-    "pymupdf",
-    "youtube-transcript-api",
-    "docker",
-    "ollama",
-]
 
 # Architecture gate (import-linter): fails on import cycles and on imports that point up the
 # layer stack. Run by `uv run lint-imports`, the pre-commit hook and CI.

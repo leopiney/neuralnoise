@@ -19,7 +19,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 
 ## Features
 
-- 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) group chat of agents
+- 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) agents that hand the work off to each other
 - 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api) or [OpenAI](https://platform.openai.com/docs/guides/text-to-speech)
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
@@ -47,7 +47,7 @@ The main objective of NeuralNoise is to create a Python package that simplifies 
 
 ## Installation
 
-To install NeuralNoise, follow these steps:
+NeuralNoise needs Python 3.11 and [FFmpeg](https://ffmpeg.org/) (used to read and write audio).
 
 1. Install the package:
 
@@ -62,6 +62,9 @@ To install NeuralNoise, follow these steps:
    cd neuralnoise
    pip install .
    ```
+
+   To read web pages with a headless browser, install the browser once with
+   `crawl4ai-setup`. Without it, pages are downloaded as plain HTML.
 
 2. Set up your API keys:
 
@@ -99,7 +102,7 @@ The application will regenerate the podcast, preserving unmodified segments and 
 
 - [x] Better PDF and articles content extraction.
 - [ ] Add interactive ways of using NeuralNoise (Gradio/Colab/etc)
-- [ ] Add local LLM provider. More generic LLM configuration. Leverage AutoGen for this.
+- [ ] Add local LLM provider. More generic LLM configuration. Leverage AG2 for this.
 - [ ] Add local TTS provider
 - [ ] Add podcast generation format options: interview, narrative, etc.
 - [x] Add podcast generation from multiple source files

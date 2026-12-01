@@ -1,11 +1,10 @@
 import hashlib
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
-from autogen import ChatResult
+from ag2.config import ModelConfig, OpenAIConfig
 from pydub import AudioSegment
 from pydub.effects import normalize
 from tqdm.auto import tqdm
@@ -19,24 +18,11 @@ from neuralnoise.utils import package_root
 logger = logging.getLogger(__name__)
 
 
-# Custom JSON encoder to handle ChatResult serialization
-class ChatResultEncoder(json.JSONEncoder):
-    def default(self, obj: Any) -> Any:
-        if isinstance(obj, ChatResult):
-            # Convert ChatResult to dictionary with relevant fields
-            return {
-                "chat_history": obj.chat_history,
-                "summary": obj.summary,
-                "cost": obj.cost,
-            }
-        return super().default(obj)
-
-
 class PodcastStudio:
     """Manages the end-to-end process of podcast generation using agents and TTS."""
 
     def __init__(
-        self, work_dir: str | Path, config: StudioConfig, max_round: int = 50
+        self, work_dir: str | Path, config: StudioConfig, max_round: int = 200
     ) -> None:
         """
         Initialize the podcast studio with configuration.
@@ -44,7 +30,7 @@ class PodcastStudio:
         Args:
             work_dir: Working directory for outputs and intermediate files
             config: Studio configuration with show details, speakers etc.
-            max_round: Maximum conversation rounds for agent-based generation
+            max_round: Maximum number of agent turns while writing the script
         """
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
@@ -71,60 +57,37 @@ class PodcastStudio:
 
         # Create agents manager with the required parameters
         self.agents_manager = AgentsManager(
-            llm_config=self._load_llm_config(),
-            language=self.language,
-            work_dir=self.work_dir,
+            config=self._model_config(),
+            prompt_manager=self.prompt_manager,
+            max_turns=max_round,
         )
 
-    def _load_llm_config(self) -> dict[str, Any]:
-        """Load LLM configuration."""
-        return {
-            "config_list": [
-                {
-                    "model": "gpt-4o",
-                    "api_key": os.environ.get("OPENAI_API_KEY", ""),
-                }
-            ]
-        }
+    def _model_config(self) -> ModelConfig:
+        """Model used by every agent. The API key is read from OPENAI_API_KEY."""
+        return OpenAIConfig(model="gpt-4o")
 
     def generate_script(self, content: str) -> dict[str, Any]:
-        """Generate a podcast script using AgentsManager and return the final script and chat log."""
-        logger.debug("Content length: %d", len(content) if content else 0)
-        logger.debug("Content preview: %s", content[:100] if content else "None")
-
-        #
-        # WIP: adapt the DocumentAgent to handle the content directly.
-        # For now, we're in charge of the content extraction
-        #
-        content_path = self.work_dir / "content.md"
-
-        # Prepare initial message using the user message template with content properly embedded
-        self.prompt_manager.update_prompt(
-            PromptType.USER_MESSAGE,
-            content_path=content_path,
-        )
+        """Generate a podcast script with the agents and return the sections and the
+        conversation transcript."""
+        logger.debug("Content length: %d", len(content))
         initial_message = self.prompt_manager.get_prompt(PromptType.USER_MESSAGE)
+        result = self.agents_manager.run(content, initial_message)
 
-        logger.debug("Initial message length: %d", len(initial_message))
-        logger.debug("Initial message preview: %s", initial_message[:100])
-
-        chat_result, final_state, _ = self.agents_manager.run_swarm_chat(
-            initial_message
+        (self.work_dir / "final_state.json").write_text(
+            result.state.model_dump_json(indent=4)
         )
+        if not result.state.section_scripts:
+            raise RuntimeError(
+                f"The agents did not write any section ({result.close_reason})"
+            )
 
-        with open(self.work_dir / "final_state.json", "w") as f:
-            json.dump(final_state.model_dump(), f, indent=4)
-
-        script_data = {
-            "sections": final_state.section_scripts,
-            "messages": chat_result,
+        return {
+            "sections": {
+                str(index): section
+                for index, section in sorted(result.state.section_scripts.items())
+            },
+            "messages": result.transcript,
         }
-
-        # Use custom encoder for JSON serialization
-        script: dict[str, Any] = json.loads(
-            json.dumps(script_data, cls=ChatResultEncoder)
-        )
-        return script
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
         """Generate the podcast audio from the script using TTS."""
@@ -133,7 +96,7 @@ class PodcastStudio:
 
         # Gather all segments from each section
         script_segments: list[tuple[str, dict[str, Any]]] = []
-        for section_id in sorted(script["sections"].keys()):
+        for section_id in sorted(script["sections"], key=int):
             section = script["sections"][section_id]
             for segment in section.get("segments", []):
                 script_segments.append((section_id, segment))

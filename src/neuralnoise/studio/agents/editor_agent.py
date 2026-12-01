@@ -1,61 +1,63 @@
 from typing import Any
 
-from autogen import AssistantAgent, SwarmResult
+from ag2 import Agent
+from ag2.config import ModelConfig
+from ag2.network import ChannelInject, ChannelStateInject, Handoff
 
-from neuralnoise.models import SharedContext
+from neuralnoise.studio.agents.state import (
+    EDITOR,
+    PLANNER,
+    SCRIPT_GENERATOR,
+    section_key,
+    shared_context,
+    to_json,
+    update_context,
+)
+
+MAX_FEEDBACK_ROUNDS = 3
 
 
-def create_editor_agent(
-    system_msg: str,
-    llm_config: dict[str, Any],
-) -> AssistantAgent:
-    """Create and return an EditorAgent that reviews a section script and determines the next agent.
+def create_editor_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
+    """Create the agent that reviews each section script and approves it or asks
+    for changes."""
 
-    Args:
-        system_msg (str): The system message for the EditorAgent.
-        llm_config (dict): The LLM configuration.
-
-    Returns:
-        AssistantAgent: The EditorAgent instance.
-    """
-
-    def provide_script_feedback(
-        section_feedback: str,
-        context_variables: dict[str, Any],
-    ) -> SwarmResult:
-        """Provide feedback on the script. Don't iterate on the script more than 3 times."""
-        shared_state = SharedContext.model_validate(context_variables)
-
-        if shared_state.current_section_index not in shared_state.section_feedbacks:
-            shared_state.section_feedbacks[shared_state.current_section_index] = []
-
-        shared_state.section_feedbacks[shared_state.current_section_index].append(
-            section_feedback
+    def prompt(state: ChannelStateInject) -> str:
+        context = shared_context(state)
+        index = context.current_section_index
+        return (
+            f"{system_prompt}\n\n"
+            f"<current-section-index>{index}</current-section-index>\n"
+            f"<section-script>\n{to_json(context.section_scripts.get(index))}\n</section-script>\n"
+            f"<previous-feedback>\n{to_json(context.section_feedbacks.get(index, []))}\n</previous-feedback>"
         )
 
-        return SwarmResult(
-            values="Feedback provided",
-            agent="ScriptGeneratorAgent",
-            context_variables=shared_state.model_dump(),
+    async def provide_script_feedback(
+        section_feedback: str, state: ChannelStateInject, channel: ChannelInject
+    ) -> Handoff:
+        """Send feedback on the current section to the ScriptGeneratorAgent. A
+        section gets at most 3 rounds of feedback; after that it is approved."""
+        context = shared_context(state)
+        index = context.current_section_index
+        feedbacks = {
+            section_key(i): list(items)
+            for i, items in context.section_feedbacks.items()
+        }
+        rounds = feedbacks.setdefault(section_key(index), [])
+        if len(rounds) >= MAX_FEEDBACK_ROUNDS:
+            return mark_section_as_approved()
+        rounds.append(section_feedback)
+        await update_context(channel, {"section_feedbacks": feedbacks})
+        return Handoff(target=SCRIPT_GENERATOR, reason=section_feedback)
+
+    def mark_section_as_approved() -> Handoff:
+        """Approve the current section and hand over to the PlannerAgent."""
+        return Handoff(
+            target=PLANNER, reason="Script validated and marked as approved."
         )
 
-    def mark_section_as_approved(
-        context_variables: dict[str, Any],
-    ) -> SwarmResult:
-        """Validate the section script after the feedback was provided and transfer to the Planner Agent."""
-        shared_state = SharedContext.model_validate(context_variables)
-
-        return SwarmResult(
-            values="Script validated and marked as approved",
-            agent="PlannerAgent",
-            context_variables=shared_state.model_dump(),
-        )
-
-    agent = AssistantAgent(
-        name="EditorAgent",
-        system_message=system_msg,
-        llm_config=llm_config,
-        functions=[provide_script_feedback, mark_section_as_approved],
+    return Agent(
+        EDITOR,
+        prompt,
+        config=config,
+        tools=[provide_script_feedback, mark_section_as_approved],
     )
-
-    return agent

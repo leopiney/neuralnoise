@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import backoff
-from elevenlabs import Voice, VoiceSettings, save
+from elevenlabs import VoiceSettings, save
 from elevenlabs.client import ElevenLabs
 from hume import AsyncHumeClient
 from hume.tts import (
@@ -23,31 +23,30 @@ from neuralnoise.models import Speaker
 logger = logging.getLogger(__name__)
 
 
+def _elevenlabs_voice_settings(speaker: Speaker) -> VoiceSettings | None:
+    settings = speaker.settings.voice_settings
+    if settings is None:
+        return None
+    return VoiceSettings(
+        stability=settings.stability,
+        similarity_boost=settings.similarity_boost,
+        style=settings.style,
+        use_speaker_boost=settings.speaker_boost,
+    )
+
+
 def generate_audio_segment_elevenlabs(
     content: str,
     speaker: Speaker,
 ) -> bytes | Iterator[bytes]:
     client = ElevenLabs(api_key=os.getenv("ELEVENLABS_API_KEY"))
-
-    voice_id = speaker.settings.voice_id
-    voice_settings = (
-        speaker.settings.voice_settings.model_dump()
-        if speaker.settings.voice_settings is not None
-        else {}
-    )
-
-    audio = client.generate(
+    return client.text_to_speech.convert(
+        speaker.settings.voice_id,
         text=content,
-        model=speaker.settings.voice_model,
-        voice=Voice(
-            voice_id=voice_id,
-            settings=VoiceSettings(
-                **voice_settings,
-            ),
-        ),
+        model_id=speaker.settings.voice_model,
+        voice_settings=_elevenlabs_voice_settings(speaker),
+        output_format="mp3_44100_128",
     )
-
-    return audio
 
 
 hume_speaker_last_generation_id: dict[str, str] = {}
@@ -104,7 +103,7 @@ def generate_audio_segment_openai(
     try:
         audio = client.audio.speech.create(
             model=speaker.settings.voice_model,
-            voice=speaker.settings.voice_id,  # type: ignore
+            voice=speaker.settings.voice_id,
             input=content,
         )
         return audio.content

@@ -28,10 +28,9 @@ jobs:
         with:
           enable-cache: true
 
-      # hume[microphone] builds simpleaudio from source (ALSA headers) and imports
-      # sounddevice, which needs the PortAudio library at import time.
+      # pydub reads and writes audio with FFmpeg.
       - name: Install system libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libportaudio2
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - run: uv sync --locked
 

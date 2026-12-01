@@ -1,47 +1,38 @@
 from typing import Any
 
-from autogen import AssistantAgent, SwarmResult
+from ag2 import Agent
+from ag2.config import ModelConfig
+from ag2.network import ChannelInject, ChannelStateInject, Handoff
 
-from neuralnoise.models import ContentAnalysis, SharedContext
+from neuralnoise.models import ContentAnalysis
+from neuralnoise.studio.agents.state import (
+    CONTENT_ANALYZER,
+    PLANNER,
+    shared_context,
+    update_context,
+)
 
 
 def create_content_analyzer_agent(
-    system_msg: str,
-    llm_config: dict[str, Any],
-    language: str,
-) -> AssistantAgent:
-    """Create and return a ContentAnalyzerAgent for analyzing content."""
+    system_prompt: str, config: ModelConfig
+) -> Agent[Any]:
+    """Create the agent that turns the content summary into a ContentAnalysis."""
 
-    def save_content_analysis(
-        content_analysis: dict[str, Any] | ContentAnalysis,
-        context_variables: dict[str, Any],
-    ) -> SwarmResult:
-        """This function saves result of the agent getting the content analysis
-        to the shared state."""
-        if not content_analysis:
-            return SwarmResult(
-                values="Error: Missing content_analysis",
-                agent=None,
-                context_variables=context_variables,
-            )
+    def prompt(state: ChannelStateInject) -> str:
+        summary = shared_context(state).content_summary or ""
+        return f"{system_prompt}\n\n<content-summary>\n{summary}\n</content-summary>"
 
-        shared_state = SharedContext.model_validate(context_variables)
-        validated_analysis = ContentAnalysis.model_validate(
-            content_analysis
-        ).model_dump()
-
-        shared_state.content_analysis = validated_analysis
-
-        return SwarmResult(
-            values="Content analysis successfully validated and saved. Moving to next agent.",
-            agent="PlannerAgent",
-            context_variables=shared_state.model_dump(),
+    async def save_content_analysis(
+        content_analysis: ContentAnalysis, channel: ChannelInject
+    ) -> Handoff:
+        """Save the content analysis to the shared state and hand over to the
+        PlannerAgent."""
+        await update_context(
+            channel, {"content_analysis": content_analysis.model_dump(mode="json")}
+        )
+        return Handoff(
+            target=PLANNER,
+            reason="Content analysis saved. Plan the sections of the podcast.",
         )
 
-    agent = AssistantAgent(
-        name="ContentAnalyzerAgent",
-        system_message=system_msg.replace("${language}", language),
-        llm_config=llm_config,
-        functions=[save_content_analysis],
-    )
-    return agent
+    return Agent(CONTENT_ANALYZER, prompt, config=config, tools=[save_content_analysis])

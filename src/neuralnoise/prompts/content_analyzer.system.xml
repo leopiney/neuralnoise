@@ -6,10 +6,10 @@
   <instructions>
     <instruction>Remember to create a final section with conclusions and podcast wrap-up.</instruction>
     <instruction>Create sections that cover the main points and arguments of the content.</instruction>
-    <instruction>The user will write the content in the XML tag named <![CDATA[ <content> ... </content> ]]></instruction>
+    <instruction>The summary of the content is in the XML tag named <![CDATA[ <content-summary> ... </content-summary> ]]></instruction>
   </instructions>
   <output-format>
-    Provide your analysis in JSON format that conforms to the ContentAnalysis schema.
+    Save your analysis by calling `save_content_analysis`.
   </output-format>
   <language>
     ${language}

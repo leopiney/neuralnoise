@@ -1,37 +1,36 @@
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
-from autogen import ChatResult
+from ag2.config import OpenAIConfig
 from pydub import AudioSegment
 
 from neuralnoise.models import SharedContext, Speaker, StudioConfig
 from neuralnoise.studio import generate as generate_module
 from neuralnoise.studio import studio as studio_module
+from neuralnoise.studio.agents.agents_manager import WorkflowResult
 from neuralnoise.studio.generate import generate_podcast_episode
-from neuralnoise.studio.studio import ChatResultEncoder, PodcastStudio
-
-
-def test_chat_result_encoder() -> None:
-    chat = ChatResult(chat_history=[{"content": "hi"}], summary="s", cost={})
-    encoded = json.loads(json.dumps({"chat": chat}, cls=ChatResultEncoder))
-    assert encoded == {
-        "chat": {"chat_history": [{"content": "hi"}], "summary": "s", "cost": {}}
-    }
-    with pytest.raises(TypeError):
-        json.dumps({"x": object()}, cls=ChatResultEncoder)
+from neuralnoise.studio.studio import PodcastStudio
 
 
 class FakeAgentsManager:
+    sections: ClassVar[dict[int, dict[str, Any]]] = {
+        10: {"segments": []},
+        2: {"segments": []},
+    }
+
     def __init__(self, **kwargs: Any) -> None:
         self.kwargs = kwargs
-        self.messages: list[str] = []
+        self.calls: list[tuple[str, str]] = []
 
-    def run_swarm_chat(self, message: str) -> tuple[ChatResult, SharedContext, None]:
-        self.messages.append(message)
-        state = SharedContext(section_scripts={1: {"segments": []}})
-        return ChatResult(chat_history=[], summary="done"), state, None
+    def run(self, content: str, initial_message: str) -> WorkflowResult:
+        self.calls.append((content, initial_message))
+        return WorkflowResult(
+            state=SharedContext(section_scripts=self.sections),
+            transcript=[{"speaker": "Producer", "text": initial_message}],
+            close_reason="finished",
+        )
 
 
 @pytest.fixture
@@ -44,21 +43,34 @@ def studio(
 
 
 def test_studio_prepares_prompts_and_agents(studio: PodcastStudio) -> None:
-    assert isinstance(studio.agents_manager, FakeAgentsManager)
-    llm = studio.agents_manager.kwargs["llm_config"]["config_list"][0]
-    assert llm["api_key"] == "sk-test"
+    manager = studio.agents_manager
+    assert isinstance(manager, FakeAgentsManager)
+    config = manager.kwargs["config"]
+    assert isinstance(config, OpenAIConfig)
+    assert config.model == "gpt-4o"
+    assert manager.kwargs["max_turns"] == 200
     assert studio.language == "English"
 
 
-def test_generate_script_runs_the_swarm(studio: PodcastStudio) -> None:
+def test_generate_script_runs_the_agents(studio: PodcastStudio) -> None:
     script = studio.generate_script("Some content")
 
-    assert script["sections"] == {"1": {"segments": []}}
-    assert script["messages"]["summary"] == "done"
+    assert list(script["sections"]) == ["2", "10"]
+    assert script["messages"][0]["speaker"] == "Producer"
     assert (studio.work_dir / "final_state.json").exists()
     manager = studio.agents_manager
     assert isinstance(manager, FakeAgentsManager)
-    assert str(studio.work_dir / "content.md") in manager.messages[0]
+    content, message = manager.calls[0]
+    assert content == "Some content"
+    assert "Test Show" in message
+
+
+def test_generate_script_fails_without_sections(
+    studio: PodcastStudio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeAgentsManager, "sections", {})
+    with pytest.raises(RuntimeError, match="did not write any section"):
+        studio.generate_script("Some content")
 
 
 def test_generate_podcast_from_script(
@@ -73,8 +85,8 @@ def test_generate_podcast_from_script(
     monkeypatch.setattr(studio_module, "generate_audio_segment", fake_tts)
     script = {
         "sections": {
-            "2": {"segments": [{"id": 1, "speaker": "speaker2", "content": "Bye"}]},
-            "1": {
+            "10": {"segments": [{"id": 1, "speaker": "speaker2", "content": "Bye"}]},
+            "9": {
                 "segments": [
                     {
                         "id": 1,
@@ -93,7 +105,7 @@ def test_generate_podcast_from_script(
         ("Hola!", "Zach"),
         ("Bye", "Emily"),
     ]
-    assert spoken[0][2].name.startswith("1_1_")
+    assert spoken[0][2].name.startswith("9_1_")
     assert len(podcast) == 2500
 
 

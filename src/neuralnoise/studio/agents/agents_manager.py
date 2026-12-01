@@ -1,142 +1,207 @@
-"""
-AgentsManager module: Centralizes instantiation and handoff registration for swarm agents.
-It also defines a final workflow to run the swarm chat and extract the final results.
+"""AgentsManager: runs the podcast-writing agents in an ag2 workflow channel.
+
+The agents route the conversation themselves: every tool returns a ``Handoff`` to the
+next agent (or ``Finish`` to end). A turn that ends without a handoff goes to the
+PlannerAgent, which coordinates the run; the planner's own messages without a handoff
+are instructions for the ScriptGeneratorAgent. (ag2 never routes a turn back to the
+agent that just spoke: the hub does not deliver an envelope to its own sender.)
 """
 
-import uuid
-from collections.abc import Sequence
-from pathlib import Path
+import asyncio
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
-from autogen import (
-    AfterWorkOption,
-    ChatResult,
-    ConversableAgent,
-    OnCondition,
-    UserProxyAgent,
-    initiate_swarm_chat,
-    register_hand_off,
+from ag2 import Agent
+from ag2.config import ModelConfig
+from ag2.knowledge import MemoryKnowledgeStore
+from ag2.network import (
+    EV_CHANNEL_CLOSED,
+    EV_PACKET,
+    EV_TEXT,
+    AgentTarget,
+    BaseHubListener,
+    Envelope,
+    FromSpeaker,
+    Hub,
+    Transition,
+    TransitionGraph,
 )
-from autogen.agents.experimental.document_agent import DocAgent as DocumentAgent
 
-from neuralnoise.models import ContentAnalysis, PodcastScript, SharedContext
+from neuralnoise.models import SharedContext
 from neuralnoise.prompt_manager import PromptManager, PromptType
 from neuralnoise.studio.agents.content_analyzer_agent import (
     create_content_analyzer_agent,
+)
+from neuralnoise.studio.agents.content_summarizer_agent import (
+    create_content_summarizer_agent,
 )
 from neuralnoise.studio.agents.editor_agent import create_editor_agent
 from neuralnoise.studio.agents.planner_agent import create_planner_agent
 from neuralnoise.studio.agents.script_generator_agent import (
     create_script_generator_agent,
 )
+from neuralnoise.studio.agents.state import (
+    CONTENT_ANALYZER,
+    CONTENT_SUMMARIZER,
+    EDITOR,
+    PLANNER,
+    SCRIPT_GENERATOR,
+    shared_context,
+)
+
+logger = logging.getLogger(__name__)
+
+PRODUCER = "Producer"
+
+
+class AgentTurnError(RuntimeError):
+    """An agent's turn failed (for example, the model API returned an error)."""
+
+
+@dataclass
+class WorkflowResult:
+    state: SharedContext
+    transcript: list[dict[str, Any]] = field(default_factory=list)
+    close_reason: str = ""
+
+
+class _TurnFailureListener(BaseHubListener):
+    """Closes the channel as soon as a turn fails, instead of waiting for the
+    workflow's stall timeout."""
+
+    def __init__(self, hub: Hub) -> None:
+        self.hub = hub
+        self.error: BaseException | None = None
+        self.agent = ""
+
+    async def on_turn_failed(
+        self, channel_id: str, agent_id: str, _envelope_id: str, exc: BaseException
+    ) -> None:
+        self.agent = self.hub.name_for(agent_id)
+        logger.error("Turn of %s failed: %s", self.agent, exc)
+        self.error = exc
+        await self.hub.close_channel(channel_id, reason="turn_failed")
 
 
 class AgentsManager:
     def __init__(
         self,
-        llm_config: dict[str, Any],
-        language: str,
-        work_dir: Path | None = None,
+        config: ModelConfig | Mapping[str, ModelConfig],
+        prompt_manager: PromptManager,
+        max_turns: int = 200,
+        timeout: float = 3600.0,
     ) -> None:
         """
-        Initialize the AgentsManager with required configuration parameters,
-        instantiate all agents, and register handoffs.
-
         Args:
-            llm_config (dict): LLM configuration parameters.
-            language (str): Language identifier for prompts.
+            config: Model configuration for every agent, or one per agent name.
+            prompt_manager: Source of the agents' system prompts.
+            max_turns: Maximum number of turns before the run is stopped.
+            timeout: Maximum number of seconds the whole run may take.
         """
-        self.language: str = language
-        self.llm_config: dict[str, Any] = llm_config
-        self.work_dir = work_dir
-        self.agents: dict[str, ConversableAgent] = {}
+        self.config = config
+        self.prompt_manager = prompt_manager
+        self.max_turns = max_turns
+        self.timeout = timeout
 
-        self.prompt_manager = PromptManager(language=language)
+    def _config_for(self, name: str) -> ModelConfig:
+        if isinstance(self.config, Mapping):
+            return self.config[name]
+        return self.config
 
-        self.agents["PlannerAgent"] = create_planner_agent(
-            system_msg=self.prompt_manager.get_prompt(PromptType.PLANNER),
-            llm_config=llm_config,
-        )
-
-        random_id = str(uuid.uuid4())
-
-        self.agents["ContentSummarizerAgent"] = DocumentAgent(
-            name="ContentSummarizerAgent",
-            llm_config=llm_config,
-            collection_name=f"document_content_{random_id}",
-            parsed_docs_path=self.work_dir / "parsed_docs" if self.work_dir else None,
-        )
-
-        content_analyzer_llm_config = llm_config.copy()
-        content_analyzer_llm_config["response_format"] = ContentAnalysis
-        self.agents["ContentAnalyzerAgent"] = create_content_analyzer_agent(
-            system_msg=self.prompt_manager.get_prompt(PromptType.CONTENT_ANALYZER),
-            llm_config=content_analyzer_llm_config,
-            language=language,
-        )
-
-        register_hand_off(
-            agent=self.agents["ContentSummarizerAgent"],
-            hand_to=OnCondition(
-                target=self.agents["ContentAnalyzerAgent"],
-                condition="Summary is created and ready to analyze by the ContentAnalyzerAgent",
+    def create_agents(self, content: str) -> list[Agent[Any]]:
+        prompt = self.prompt_manager.get_prompt
+        return [
+            create_content_summarizer_agent(
+                prompt(PromptType.CONTENT_SUMMARIZER),
+                content,
+                self._config_for(CONTENT_SUMMARIZER),
             ),
+            create_content_analyzer_agent(
+                prompt(PromptType.CONTENT_ANALYZER), self._config_for(CONTENT_ANALYZER)
+            ),
+            create_planner_agent(prompt(PromptType.PLANNER), self._config_for(PLANNER)),
+            create_script_generator_agent(
+                prompt(PromptType.SCRIPT_GENERATOR), self._config_for(SCRIPT_GENERATOR)
+            ),
+            create_editor_agent(prompt(PromptType.EDITOR), self._config_for(EDITOR)),
+        ]
+
+    def run(self, content: str, initial_message: str) -> WorkflowResult:
+        """Write the podcast script for ``content``."""
+        return asyncio.run(self.arun(content, initial_message))
+
+    async def arun(self, content: str, initial_message: str) -> WorkflowResult:
+        hub = await Hub.open(MemoryKnowledgeStore(), ttl_sweep_interval=0)
+        try:
+            return await self._run_on_hub(hub, content, initial_message)
+        finally:
+            await hub.close()
+
+    async def _run_on_hub(
+        self, hub: Hub, content: str, initial_message: str
+    ) -> WorkflowResult:
+        failures = _TurnFailureListener(hub)
+        hub.register_listener(failures)
+
+        producer = await hub.register(Agent(PRODUCER), attach_plugin=False)
+        agent_ids = {
+            agent.name: (await hub.register(agent, attach_plugin=False)).agent_id
+            for agent in self.create_agents(content)
+        }
+        graph = TransitionGraph(
+            initial_speaker=producer.agent_id,
+            transitions=[
+                Transition(
+                    when=FromSpeaker(producer.agent_id),
+                    then=AgentTarget(agent_ids[CONTENT_SUMMARIZER]),
+                ),
+                Transition(
+                    when=FromSpeaker(agent_ids[PLANNER]),
+                    then=AgentTarget(agent_ids[SCRIPT_GENERATOR]),
+                ),
+            ],
+            default_target=AgentTarget(agent_ids[PLANNER]),
+            max_turns=self.max_turns,
+        )
+        channel = await producer.open(
+            type="workflow",
+            target=list(agent_ids.values()),
+            knobs={"graph": graph.to_dict()},
+        )
+        await channel.send(initial_message)
+
+        closed = await producer.wait_for_channel_event(
+            channel_id=channel.channel_id,
+            predicate=lambda envelope: envelope.event_type == EV_CHANNEL_CLOSED,
+            timeout=self.timeout,
+        )
+        if failures.error is not None:
+            raise AgentTurnError(
+                f"{failures.agent} failed: {failures.error}"
+            ) from failures.error
+
+        close_reason = str(closed.event_data.get("reason", ""))
+        if close_reason != "finished":
+            logger.warning("The agents stopped early: %s", close_reason)
+
+        envelopes = await hub.read_wal(channel.channel_id)
+        return WorkflowResult(
+            state=shared_context(hub.adapter_state(channel.channel_id)),
+            transcript=[_transcript_entry(hub, e) for e in envelopes if _is_turn(e)],
+            close_reason=close_reason,
         )
 
-        script_generator_llm_config = llm_config.copy()
-        script_generator_llm_config["response_format"] = PodcastScript
-        self.agents["ScriptGeneratorAgent"] = create_script_generator_agent(
-            system_msg=self.prompt_manager.get_prompt(PromptType.SCRIPT_GENERATOR),
-            llm_config=script_generator_llm_config,
-        )
 
-        self.agents["EditorAgent"] = create_editor_agent(
-            system_msg=self.prompt_manager.get_prompt(PromptType.EDITOR),
-            llm_config=llm_config,
-        )
+def _is_turn(envelope: Envelope) -> bool:
+    return envelope.event_type in (EV_TEXT, EV_PACKET)
 
-    def run_swarm_chat(
-        self, initial_message: str
-    ) -> tuple[ChatResult, SharedContext, ConversableAgent]:
-        """
-        Set up the shared state and user proxy, and initiate the swarm chat flow.
 
-        Args:
-            initial_message (str): The initial message or prompt for the swarm chat.
-
-        Returns:
-            Tuple[ChatResult, SharedState, ConversableAgent]: A tuple containing the conversation log,
-            the final shared state, and the last agent that handled the conversation.
-        """
-        # Instantiate shared state.
-        shared_state = SharedContext()
-
-        # Prepare list of agents.
-        swarm_agents: Sequence[ConversableAgent] = list(self.agents.values())
-
-        user_proxy = UserProxyAgent(
-            name="UserProxyAgent",
-            human_input_mode="NEVER",
-            code_execution_config=False,
-        )
-
-        # Initiate swarm chat starting with the ContentAnalyzerAgent.
-        chat_result, final_context, last_agent = initiate_swarm_chat(
-            initial_agent=self.agents["ContentSummarizerAgent"],
-            agents=swarm_agents,
-            messages=initial_message,
-            context_variables=shared_state.model_dump(),
-            user_agent=user_proxy,
-            swarm_manager_args={
-                "human_input_mode": "NEVER",
-                "system_message": self.prompt_manager.get_prompt(PromptType.MANAGER),
-                "llm_config": self.llm_config,
-            },
-            after_work=AfterWorkOption.SWARM_MANAGER,
-            max_rounds=200,
-        )
-
-        # Update shared state with final context.
-        shared_state = shared_state.model_validate(final_context)
-
-        return chat_result, shared_state, last_agent
+def _transcript_entry(hub: Hub, envelope: Envelope) -> dict[str, Any]:
+    data = envelope.event_data
+    return {
+        "speaker": hub.name_for(envelope.sender_id),
+        "text": data.get("text", data.get("body", "")),
+        "routing": data.get("routing"),
+    }

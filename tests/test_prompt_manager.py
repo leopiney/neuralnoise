@@ -38,11 +38,11 @@ def test_missing_prompt_file_gives_empty_prompt(tmp_path: Path) -> None:
 
 def test_update_prompt_and_update_prompts(tmp_path: Path) -> None:
     (tmp_path / "editor.system.xml").write_text("${show} ${language}")
-    (tmp_path / "manager.system.xml").write_text("${speakers}")
+    (tmp_path / "planner.system.xml").write_text("${speakers}")
     manager = PromptManager(prompts_dir=tmp_path, language="en")
 
     manager.update_prompt(PromptType.EDITOR, show="Show A")
     assert manager.prompts[PromptType.EDITOR] == "Show A en"
 
     manager.update_prompts(speakers="Zach & Emily")
-    assert manager.prompts[PromptType.MANAGER] == "Zach & Emily"
+    assert manager.prompts[PromptType.PLANNER] == "Zach & Emily"

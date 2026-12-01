@@ -1,165 +1,151 @@
+"""Extract the text of files, web pages and YouTube videos."""
+
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
-from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-from textwrap import dedent
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlparse
 
+import pymupdf
 import requests
-from langchain_community.document_loaders import (
-    BSHTMLLoader,
-    PyMuPDFLoader,
-    TextLoader,
-    YoutubeLoader,
-)
-from langchain_community.document_loaders.base import BaseLoader
-from langchain_core.documents import Document
+from bs4 import BeautifulSoup
+from youtube_transcript_api import YouTubeTranscriptApi
 
 if TYPE_CHECKING:
-    from crawl4ai.models import CrawlResult
+    from crawl4ai.models import CrawlResultContainer
 
 logger = logging.getLogger(__name__)
 
+REQUEST_TIMEOUT_SECONDS = 30
+YOUTUBE_PATH_PREFIXES = ("/shorts/", "/embed/", "/live/")
 
-class Crawl4AILoader(BaseLoader):
-    def __init__(
-        self,
-        url: str,
-        css_selector: str | None = None,
-    ) -> None:
-        self.url = url
-        self.css_selector = css_selector
-
-    async def crawl(self, url: str, css_selector: str | None = None) -> CrawlResult:
-        from crawl4ai import AsyncWebCrawler
-
-        async with AsyncWebCrawler(verbose=True) as crawler:
-            result = await crawler.arun(
-                url,
-                css_selector=css_selector or "",
-            )
-
-        return result
-
-    def _process_result(self, result: CrawlResult) -> Document:
-        if result.markdown is None:
-            raise ValueError(f"No valid content found at {self.url}")
-
-        metadata: dict[str, str | None] = {
-            **(result.metadata or {}),
-            "source": self.url,
-        }
-
-        return Document(page_content=result.markdown, metadata=metadata)
-
-    async def alazy_load(self) -> AsyncIterator[Document]:
-        """Load HTML document into document objects."""
-        # First attempt loading with CSS selector if provided
-        result = await self.crawl(self.url, self.css_selector)
-
-        # Second attempt loading without CSS selector if first attempt failed
-        if result.markdown is None and self.css_selector is not None:
-            result = await self.crawl(self.url)
-
-        yield self._process_result(result)
+Source = str | Path
 
 
-def get_best_loader(extract_from: str | Path) -> BaseLoader:
-    match extract_from:
-        case str() | Path() if os.path.isfile(extract_from):
-            if os.path.splitext(extract_from)[1] == ".pdf":
-                return PyMuPDFLoader(file_path=str(extract_from))
-            else:
-                return TextLoader(file_path=extract_from)
-        case str() if extract_from.startswith("http"):
-            if "youtube" in extract_from:
-                video_id = YoutubeLoader.extract_video_id(extract_from)
-                return YoutubeLoader(video_id=video_id)
-            else:
-                try:
-                    return Crawl4AILoader(url=extract_from, css_selector="article")
-                except ImportError:
-                    logger.warning(
-                        dedent("""
-                        Crawl4AI web loader didn't work. However, it's recommended for
-                        better results. Install it with `pip install crawl4ai`.
-                                   
-                        Once installed, make sure to follow the instructions in their
-                        repo: https://github.com/unclecode/crawl4ai
-                                   
-                        For example, you might need to run `playwright install` to
-                        install utils for the crawlers to work.
-
-                        Now I will use the default web loader using BeautifulSoup.
-                    """)
-                    )
-
-                    html_content = requests.get(extract_from).text
-
-                    with NamedTemporaryFile(
-                        delete=False, mode="w", suffix=".html"
-                    ) as f:
-                        f.write(html_content)
-
-                    loader = BSHTMLLoader(file_path=f.name)
-                    f.close()
-                    return loader
-        case _:
-            raise ValueError("Invalid input")
+@dataclass(frozen=True)
+class Document:
+    content: str
+    title: str | None = None
 
 
-async def _extract_single_source(
-    extract_from: str | Path, use_async: bool = True
-) -> str:
-    """Extract content from a single source with unified async/sync handling."""
-    logger.info(f"Extracting content from {extract_from}")
-    loader = get_best_loader(extract_from)
-
-    docs = (
-        await loader.aload()
-        if use_async or isinstance(loader, Crawl4AILoader)
-        else loader.load()
-    )
-
-    content_parts = []
-    for doc in docs:
-        if doc.metadata.get("title"):
-            content_parts.append(f"\n\n# {doc.metadata['title']}\n\n")
-        content_parts.append(doc.page_content.strip())
-
-    return "".join(content_parts)
+def load_text(path: Path) -> Document:
+    return Document(path.read_text(encoding="utf-8"))
 
 
-async def _extract_multiple_sources(
-    sources: list[str | Path] | list[str] | list[Path], use_async: bool = True
-) -> str:
-    """Extract content from multiple sources and wrap them in document tags."""
-    contents = await asyncio.gather(
-        *[_extract_single_source(source, use_async=use_async) for source in sources]
-    )
+def load_pdf(path: Path) -> Document:
+    with pymupdf.open(path) as pdf:
+        text = "\n".join(str(page.get_text()) for page in pdf)
+        title = (pdf.metadata or {}).get("title") or None
+    return Document(text, title)
 
-    return "\n\n".join(
-        f"# Document START: {source}\n\n{content}\n\n# Document END: {source}\n\n"
-        for source, content in zip(sources, contents, strict=True)
+
+def parse_html(html: str) -> Document:
+    soup = BeautifulSoup(html, "html.parser")
+    title = soup.title.string if soup.title else None
+    return Document(soup.get_text(), title.strip() if title else None)
+
+
+def download_web_page(url: str) -> Document:
+    response = requests.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
+    response.raise_for_status()
+    return parse_html(response.text)
+
+
+def youtube_video_id(url: str) -> str | None:
+    """Return the video id of a YouTube video URL, or None for any other URL."""
+    parsed = urlparse(url)
+    host = parsed.netloc.removeprefix("www.").removeprefix("m.")
+    if host == "youtu.be":
+        return parsed.path.strip("/").split("/")[0] or None
+    if host != "youtube.com":
+        return None
+    if parsed.path == "/watch":
+        return parse_qs(parsed.query).get("v", [None])[0]
+    for prefix in YOUTUBE_PATH_PREFIXES:
+        if parsed.path.startswith(prefix):
+            return parsed.path.removeprefix(prefix).split("/")[0] or None
+    return None
+
+
+def load_youtube_transcript(video_id: str) -> Document:
+    transcript = YouTubeTranscriptApi().fetch(video_id)
+    return Document(" ".join(snippet.text for snippet in transcript))
+
+
+async def crawl(url: str, css_selector: str | None) -> CrawlResultContainer:
+    from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
+
+    async with AsyncWebCrawler(config=BrowserConfig(verbose=False)) as crawler:
+        return await crawler.arun(
+            url, config=CrawlerRunConfig(css_selector=css_selector)
+        )
+
+
+async def load_web_page(url: str, css_selector: str | None = "article") -> Document:
+    """Read a web page with Crawl4AI, falling back to a plain download.
+
+    The page is read inside ``css_selector`` first, then as a whole when the
+    selector matches nothing.
+    """
+    result = await crawl(url, css_selector)
+    if not result.markdown and css_selector is not None:
+        result = await crawl(url, None)
+
+    if not result.success or not result.markdown:
+        logger.warning(
+            "Crawl4AI could not read %s (%s). Downloading it without a browser.",
+            url,
+            result.error_message,
+        )
+        return await asyncio.to_thread(download_web_page, url)
+
+    return Document(str(result.markdown), (result.metadata or {}).get("title"))
+
+
+async def load_document(source: Source) -> Document:
+    path = Path(source)
+    if path.is_file():
+        loader = load_pdf if path.suffix.lower() == ".pdf" else load_text
+        return await asyncio.to_thread(loader, path)
+
+    if isinstance(source, str) and source.startswith(("http://", "https://")):
+        if video_id := youtube_video_id(source):
+            return await asyncio.to_thread(load_youtube_transcript, video_id)
+        return await load_web_page(source)
+
+    raise ValueError(f"Invalid input: {source}")
+
+
+async def _extract_single_source(source: Source) -> str:
+    logger.info("Extracting content from %s", source)
+    document = await load_document(source)
+    title = f"\n\n# {document.title}\n\n" if document.title else ""
+    return (
+        f"# Document START: {source}\n\n{title}{document.content.strip()}"
+        f"\n\n# Document END: {source}\n\n"
     )
 
 
-# Public API functions
+def _as_list(
+    extract_from: Source | list[str] | list[Path] | list[Source],
+) -> list[Source]:
+    return list(extract_from) if isinstance(extract_from, list) else [extract_from]
+
+
 async def aextract_content(
-    extract_from: str | Path | list[str] | list[Path] | list[str | Path],
+    extract_from: Source | list[str] | list[Path] | list[Source],
 ) -> str:
-    """Async version of content extraction."""
-    sources = [extract_from] if not isinstance(extract_from, list) else extract_from
-    return await _extract_multiple_sources(sources, use_async=True)
+    """Extract the content of one or more sources, each wrapped in document markers."""
+    sources = _as_list(extract_from)
+    contents = await asyncio.gather(*(_extract_single_source(s) for s in sources))
+    return "\n\n".join(contents)
 
 
 def extract_content(
-    extract_from: str | Path | list[str] | list[Path] | list[str | Path],
+    extract_from: Source | list[str] | list[Path] | list[Source],
 ) -> str:
-    """Sync version of content extraction."""
-    sources = [extract_from] if not isinstance(extract_from, list) else extract_from
-    return asyncio.run(_extract_multiple_sources(sources, use_async=False))
+    """Sync version of :func:`aextract_content`."""
+    return asyncio.run(aextract_content(extract_from))

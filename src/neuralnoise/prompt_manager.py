@@ -6,19 +6,18 @@ from string import Template
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from typing_extensions import Self
+    from typing import Self
 
 
 class PromptType(Enum):
     """Enumeration of all available prompt types."""
 
+    CONTENT_SUMMARIZER = auto()
     CONTENT_ANALYZER = auto()
     PLANNER = auto()
     SCRIPT_GENERATOR = auto()
     EDITOR = auto()
-    USER_PROXY = auto()
     USER_MESSAGE = auto()
-    MANAGER = auto()
 
 
 class PromptManager:
@@ -65,15 +64,15 @@ class PromptManager:
 
         # Map of PromptType to file paths
         self.prompt_files = {
+            PromptType.CONTENT_SUMMARIZER: self.prompts_dir
+            / "content_summarizer.system.xml",
             PromptType.CONTENT_ANALYZER: self.prompts_dir
             / "content_analyzer.system.xml",
             PromptType.PLANNER: self.prompts_dir / "planner.system.xml",
             PromptType.SCRIPT_GENERATOR: self.prompts_dir
             / "script_generation.system.xml",
             PromptType.EDITOR: self.prompts_dir / "editor.system.xml",
-            PromptType.USER_PROXY: self.prompts_dir / "user_proxy.system.xml",
             PromptType.USER_MESSAGE: self.prompts_dir / "user_proxy.message.xml",
-            PromptType.MANAGER: self.prompts_dir / "manager.system.xml",
         }
 
         # Load all prompts
