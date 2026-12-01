@@ -38,6 +38,7 @@ dependencies = [
     "elevenlabs>=1.10.0",
     "hume[microphone]>=0.4.2",
     "langchain-community>=0.3.3",
+    "langchain-core>=0.3.40",
     "lxml>=5.3.0",
     "openai>=1.52.2",
     "pydantic>=2.9.2",
@@ -79,16 +80,138 @@ include = [
 ]
 
 
-[tool.uv]
-dev-dependencies = [
+[dependency-groups]
+dev = [
+    "complexipy>=9.0.0",
+    "deptry>=0.25.1",
+    "import-linter==2.15",
     "ipdb>=0.13.13",
     "ipykernel>=6.29.5",
     "ipython>=8.28.0",
     "mypy>=1.13.0",
+    "pre-commit>=4.6.2",
     "pytest>=8.3.3",
+    "pytest-cov>=7.1.0",
     "ruff>=0.7.0",
+    "types-requests>=2.33.0.20261030",
     "types-tabulate>=0.9.0.20240106",
+    "vulture>=2.16",
 ]
 
+[tool.ruff]
+extend-exclude = [".agents", ".claude", "**/_generated"]
+
+[tool.ruff.lint]
+# Ruff's defaults (E4, E7, E9, F) plus the rules below.
+extend-select = [
+    "I",       # import order
+    "UP",      # syntax for the target Python version
+    "B",       # likely bugs
+    "SIM",     # simplifications
+    "C4",      # comprehensions
+    "RUF",     # Ruff's own rules
+    "T20",     # print() outside scripts and tests
+    "E722",    # bare `except:`, which also catches KeyboardInterrupt and SystemExit
+    "BLE001",  # blind `except Exception`, which hides the failure it should surface
+    "ERA001",  # commented-out code; delete it, git keeps the history
+    "S101",    # assert in production code; python -O strips it, so raise a real error
+    "C90",     # cyclomatic complexity per function
+    "PLR0911", # too many return statements
+    "PLR0912", # too many branches
+    "PLR0913", # too many arguments
+    "PLR0915", # too many statements
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["T20", "S101"]
+"scripts/**" = ["T20"]
+# Example notebooks show results with print() on purpose.
+"examples/**" = ["T20"]
+
 [tool.mypy]
+strict = true
+files = ["src", "tests"]
+# Most third-party dependencies (ag2, pydub, langchain loaders, hume) ship no type stubs.
 ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--cov", "--cov-report=term-missing:skip-covered"]
+
+# Coverage is gated where unit tests are the proof: the logic layers. Files whose only job is
+# to drive an external service are integration surfaces and go in `omit`.
+[tool.coverage.run]
+source = ["src/neuralnoise"]
+branch = true
+omit = []
+
+[tool.coverage.report]
+fail_under = 85
+
+[tool.complexipy]
+paths = ["src"]
+max-complexity-allowed = 15
+
+[tool.vulture]
+paths = ["src", "tests"]
+min_confidence = 60
+ignore_decorators = ["@pytest.fixture", "@app.command"]
+# langchain's BaseLoader.aload() calls this override.
+ignore_names = ["alazy_load"]
+# Pydantic schema module: most fields are read only by serialization and by the LLM
+# response_format, so vulture reports them as unused.
+exclude = ["*/models.py"]
+
+[tool.deptry]
+# The project's own package, so deptry does not report it as a missing dependency.
+known_first_party = ["neuralnoise"]
+# Installed agent skills are not project code; the example notebook is not shipped.
+extend_exclude = ['\.agents', '\.claude', 'examples']
+# ag2 installs the `autogen` module.
+package_module_name_map = { ag2 = "autogen" }
+
+[tool.deptry.per_rule_ignores]
+# Never imported by name, but needed at runtime:
+# - beautifulsoup4, lxml: BSHTMLLoader parses fallback web pages with them.
+# - pymupdf: PyMuPDFLoader reads PDF inputs with it.
+# - youtube-transcript-api: YoutubeLoader fetches transcripts with it.
+# - docker, ollama: the `local` extra, used by ag2 for local code execution and Ollama models.
+# - streamlit: the `streamlit` extra; nothing in the repo imports it yet.
+DEP002 = [
+    "beautifulsoup4",
+    "lxml",
+    "pymupdf",
+    "youtube-transcript-api",
+    "docker",
+    "ollama",
+    "streamlit",
+]
+
+# Architecture gate (import-linter): fails on import cycles and on imports that point up the
+# layer stack. Run by `uv run lint-imports`, the pre-commit hook and CI.
+#
+# `layers` is the placeholder to fill in: module names under the root package, ordered from
+# the top layer to the bottom one, for example ["app", "services", "domain"]. A layer may
+# import the layers below it, never one above. With `layers` left empty the layers contract
+# checks nothing and only the acyclic contract can fail.
+[tool.importlinter]
+root_package = "neuralnoise"
+
+[[tool.importlinter.contracts]]
+name = "No import cycles between sibling modules"
+type = "acyclic_siblings"
+ancestors = ["neuralnoise"]
+
+[[tool.importlinter.contracts]]
+name = "Layers"
+type = "layers"
+containers = ["neuralnoise"]
+layers = [
+    "cli",
+    "studio",
+    "extract | tts | prompt_manager",
+    "models | utils",
+]

@@ -8,7 +8,7 @@ from neuralnoise.models import PodcastScript, SharedContext
 
 def create_script_generator_agent(
     system_msg: str,
-    llm_config: dict,
+    llm_config: dict[str, Any],
 ) -> AssistantAgent:
     """Create and return a ScriptGeneratorAgent that writes a section script.
 
@@ -24,7 +24,7 @@ def create_script_generator_agent(
 
     def ask_content_summarizer_agent(
         question: str,
-        context_variables: dict[str, Any] = {},
+        context_variables: dict[str, Any],
     ) -> SwarmResult:
         """Ask the ContentSummarizerAgent for any relevant information to make the script more accurate."""
         logger.info("Asking ContentSummarizerAgent for any relevant information")
@@ -37,7 +37,7 @@ def create_script_generator_agent(
 
     def write_podcast_section_script(
         podcast_script: PodcastScript | dict[str, Any],
-        context_variables: dict[str, Any] = {},
+        context_variables: dict[str, Any],
     ) -> SwarmResult:
         """Writes and saves a generated PodcastScript to the shared context.
 

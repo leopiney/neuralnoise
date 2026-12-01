@@ -1,6 +1,12 @@
+from __future__ import annotations
+
 from enum import Enum, auto
 from pathlib import Path
 from string import Template
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from typing_extensions import Self
 
 
 class PromptType(Enum):
@@ -24,13 +30,16 @@ class PromptManager:
     variables in the prompts.
     """
 
-    _instance = None
+    _instance: PromptManager | None = None
+    _initialized: bool = False
 
-    def __new__(cls, *args, **kwargs):
+    def __new__(cls, *_args: Any, **_kwargs: Any) -> Self:
         """Implement singleton pattern to ensure only one instance exists."""
-        if cls._instance is None:
-            cls._instance = super(PromptManager, cls).__new__(cls)
-        return cls._instance
+        instance = cls._instance
+        if not isinstance(instance, cls):
+            instance = super().__new__(cls)
+            cls._instance = instance
+        return instance
 
     def __init__(self, prompts_dir: Path | None = None, language: str = "en"):
         """
@@ -41,7 +50,7 @@ class PromptManager:
             language: Language code for prompt templates.
         """
         # Skip initialization if already initialized
-        if hasattr(self, "_initialized") and self._initialized:
+        if self._initialized:
             return
 
         self.language = language
@@ -91,12 +100,12 @@ class PromptManager:
         if not path.exists():
             return ""
 
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             content = f.read()
 
         return content
 
-    def get_prompt(self, prompt_type: PromptType, **kwargs) -> str:
+    def get_prompt(self, prompt_type: PromptType, **kwargs: object) -> str:
         """
         Get a prompt with variables substituted.
 
@@ -119,7 +128,7 @@ class PromptManager:
 
         return content
 
-    def update_prompt(self, prompt_type: PromptType, **common_kwargs) -> None:
+    def update_prompt(self, prompt_type: PromptType, **common_kwargs: object) -> None:
         """
         Update a prompt with common variables substituted.
 
@@ -131,7 +140,7 @@ class PromptManager:
         """
         self.prompts[prompt_type] = self.get_prompt(prompt_type, **common_kwargs)
 
-    def update_prompts(self, **common_kwargs) -> None:
+    def update_prompts(self, **common_kwargs: object) -> None:
         """
         Update all prompts with common variables substituted.
 

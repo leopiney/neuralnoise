@@ -22,12 +22,12 @@ class SpeakerSettings(BaseModel):
     voice_settings: VoiceSettings | None = None
 
 
-def _display_field(field: str):
+def _display_field(field: str) -> str:
     return " ".join([f.capitalize() for f in field.split("_")])
 
 
 class BaseModelDisplay(BaseModel):
-    def render(self, title: str, fields: list[str] | None = None):
+    def render(self, title: str, fields: list[str] | None = None) -> str:
         if fields is None:
             fields = list(self.__dict__.keys())
 

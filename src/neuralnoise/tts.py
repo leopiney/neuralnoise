@@ -1,9 +1,10 @@
 import asyncio
 import base64
+import logging
 import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 import backoff
 from elevenlabs import Voice, VoiceSettings, save
@@ -18,6 +19,8 @@ from openai import APIError, OpenAI, RateLimitError
 from pydub import AudioSegment
 
 from neuralnoise.models import Speaker
+
+logger = logging.getLogger(__name__)
 
 
 def generate_audio_segment_elevenlabs(
@@ -106,10 +109,10 @@ def generate_audio_segment_openai(
         )
         return audio.content
     except RateLimitError as e:
-        print(f"Rate limit reached: {e}. Retrying...")
+        logger.warning("Rate limit reached: %s. Retrying...", e)
         raise
     except APIError as e:
-        print(f"API error occurred: {e}. Retrying...")
+        logger.warning("API error occurred: %s. Retrying...", e)
         raise
     finally:
         time.sleep(0.5)

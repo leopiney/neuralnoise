@@ -1,14 +1,13 @@
-from autogen import AssistantAgent
 from typing import Any
 
-from autogen import SwarmResult
+from autogen import AssistantAgent, SwarmResult
 
 from neuralnoise.models import SharedContext
 
 
 def create_editor_agent(
     system_msg: str,
-    llm_config: dict,
+    llm_config: dict[str, Any],
 ) -> AssistantAgent:
     """Create and return an EditorAgent that reviews a section script and determines the next agent.
 

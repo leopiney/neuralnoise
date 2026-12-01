@@ -7,14 +7,14 @@ from neuralnoise.models import ContentAnalysis, SharedContext
 
 def create_content_analyzer_agent(
     system_msg: str,
-    llm_config: dict,
+    llm_config: dict[str, Any],
     language: str,
 ) -> AssistantAgent:
     """Create and return a ContentAnalyzerAgent for analyzing content."""
 
     def save_content_analysis(
         content_analysis: dict[str, Any] | ContentAnalysis,
-        context_variables: dict,
+        context_variables: dict[str, Any],
     ) -> SwarmResult:
         """This function saves result of the agent getting the content analysis
         to the shared state."""

@@ -6,12 +6,12 @@ from typing import Literal
 from pydub import AudioSegment
 
 from neuralnoise.models import StudioConfig
-from neuralnoise.studio import PodcastStudio
+from neuralnoise.studio.studio import PodcastStudio
 
 logger = logging.getLogger(__name__)
 
 
-def generate_podcast_episode(
+def generate_podcast_episode(  # noqa: PLR0913  public API exported from neuralnoise; regrouping the options would break callers
     name: str,
     content: str,
     config: StudioConfig | None = None,
@@ -36,7 +36,7 @@ def generate_podcast_episode(
     # Load configuration
     if config_path:
         logger.info("🔧  Loading configuration from %s", config_path)
-        with open(config_path, "r") as f:
+        with open(config_path) as f:
             config = StudioConfig.model_validate_json(f.read())
 
     if not config:

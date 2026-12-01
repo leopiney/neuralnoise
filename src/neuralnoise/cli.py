@@ -1,6 +1,7 @@
 import logging
 import shutil
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from dotenv import load_dotenv
@@ -22,17 +23,20 @@ logging.basicConfig(
 
 @app.command()
 def generate(
-    name: str = typer.Option(..., help="Name of the podcast episode"),
-    input: list[str] | None = typer.Argument(
-        None,
-        help="Paths to input files or URLs. Can specify multiple inputs.",
-    ),
-    config: Path = typer.Option(
-        Path("config/config_openai.json"),
-        help="Path to the podcast configuration file",
-    ),
-    only_script: bool = typer.Option(False, help="Only generate the script and exit"),
-):
+    name: Annotated[str, typer.Option(help="Name of the podcast episode")],
+    input: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help="Paths to input files or URLs. Can specify multiple inputs.",
+        ),
+    ] = None,
+    config: Annotated[
+        Path, typer.Option(help="Path to the podcast configuration file")
+    ] = Path("config/config_openai.json"),
+    only_script: Annotated[
+        bool, typer.Option(help="Only generate the script and exit")
+    ] = False,
+) -> None:
     """
     Generate a script from one or more input text files using the specified configuration.
 
@@ -48,7 +52,7 @@ def generate(
     content_path = output_dir / "content.md"
 
     if content_path.exists():
-        with open(content_path, "r") as f:
+        with open(content_path) as f:
             content = f.read()
     else:
         if input is None:
@@ -89,7 +93,7 @@ def get_audio_length(file_path: Path) -> float:
 
 
 @app.command("list")
-def list_episodes():
+def list_episodes() -> None:
     """
     List all generated podcast episodes stored in the 'output' folder,
     including their audio file length in minutes. Episodes with invalid audio files are filtered out.
@@ -131,14 +135,16 @@ def list_episodes():
 
 @app.command()
 def init(
-    output_path: Path = typer.Option(
-        Path("prompts"),
-        "--output",
-        "-o",
-        help="Directory where prompts will be copied to",
-        show_default=True,
-    ),
-):
+    output_path: Annotated[
+        Path,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Directory where prompts will be copied to",
+            show_default=True,
+        ),
+    ] = Path("prompts"),
+) -> None:
     """
     Initialize a local copy of the default prompts.
     Creates a directory with the default prompt templates.
@@ -157,9 +163,9 @@ def init(
         shutil.copytree(source_dir, output_path)
         typer.echo(f"Successfully created prompts directory at {output_path}")
         typer.echo("You can now customize these prompts for your podcast generation.")
-    except Exception as e:
+    except OSError as e:
         typer.echo(f"Error creating prompts directory: {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 if __name__ == "__main__":

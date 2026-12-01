@@ -1,12 +1,15 @@
+from __future__ import annotations
+
 import asyncio
 import logging
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from textwrap import dedent
-from typing import AsyncIterator
+from typing import TYPE_CHECKING
 
-import requests  # type: ignore
+import requests
 from langchain_community.document_loaders import (
     BSHTMLLoader,
     PyMuPDFLoader,
@@ -15,6 +18,9 @@ from langchain_community.document_loaders import (
 )
 from langchain_community.document_loaders.base import BaseLoader
 from langchain_core.documents import Document
+
+if TYPE_CHECKING:
+    from crawl4ai.models import CrawlResult
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +34,7 @@ class Crawl4AILoader(BaseLoader):
         self.url = url
         self.css_selector = css_selector
 
-    async def crawl(self, url: str, css_selector: str | None = None):
+    async def crawl(self, url: str, css_selector: str | None = None) -> CrawlResult:
         from crawl4ai import AsyncWebCrawler
 
         async with AsyncWebCrawler(verbose=True) as crawler:
@@ -39,11 +45,11 @@ class Crawl4AILoader(BaseLoader):
 
         return result
 
-    def _process_result(self, result):
+    def _process_result(self, result: CrawlResult) -> Document:
         if result.markdown is None:
             raise ValueError(f"No valid content found at {self.url}")
 
-        metadata: dict[str, str | None] = {  # type: ignore
+        metadata: dict[str, str | None] = {
             **(result.metadata or {}),
             "source": self.url,
         }
@@ -76,7 +82,7 @@ def get_best_loader(extract_from: str | Path) -> BaseLoader:
             else:
                 try:
                     return Crawl4AILoader(url=extract_from, css_selector="article")
-                except Exception:
+                except ImportError:
                     logger.warning(
                         dedent("""
                         Crawl4AI web loader didn't work. However, it's recommended for
@@ -138,7 +144,7 @@ async def _extract_multiple_sources(
 
     return "\n\n".join(
         f"# Document START: {source}\n\n{content}\n\n# Document END: {source}\n\n"
-        for source, content in zip(sources, contents)
+        for source, content in zip(sources, contents, strict=True)
     )
 
 

@@ -4,8 +4,9 @@ It also defines a final workflow to run the swarm chat and extract the final res
 """
 
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence, Tuple
+from typing import Any
 
 from autogen import (
     AfterWorkOption,
@@ -33,7 +34,7 @@ from neuralnoise.studio.agents.script_generator_agent import (
 class AgentsManager:
     def __init__(
         self,
-        llm_config: dict,
+        llm_config: dict[str, Any],
         language: str,
         work_dir: Path | None = None,
     ) -> None:
@@ -46,7 +47,7 @@ class AgentsManager:
             language (str): Language identifier for prompts.
         """
         self.language: str = language
-        self.llm_config: dict = llm_config
+        self.llm_config: dict[str, Any] = llm_config
         self.work_dir = work_dir
         self.agents: dict[str, ConversableAgent] = {}
 
@@ -96,7 +97,7 @@ class AgentsManager:
 
     def run_swarm_chat(
         self, initial_message: str
-    ) -> Tuple[ChatResult, SharedContext, ConversableAgent]:
+    ) -> tuple[ChatResult, SharedContext, ConversableAgent]:
         """
         Set up the shared state and user proxy, and initiate the swarm chat flow.
 

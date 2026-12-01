@@ -5,7 +5,7 @@ from autogen import AssistantAgent, SwarmResult
 from neuralnoise.models import SharedContext
 
 
-def create_planner_agent(system_msg: str, llm_config: dict) -> AssistantAgent:
+def create_planner_agent(system_msg: str, llm_config: dict[str, Any]) -> AssistantAgent:
     """Create and return a PlannerAgent that generates a sections plan based on
     content analysis."""
 

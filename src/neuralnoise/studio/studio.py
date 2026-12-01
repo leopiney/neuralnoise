@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -15,10 +16,12 @@ from neuralnoise.studio.agents.agents_manager import AgentsManager
 from neuralnoise.tts import generate_audio_segment
 from neuralnoise.utils import package_root
 
+logger = logging.getLogger(__name__)
+
 
 # Custom JSON encoder to handle ChatResult serialization
 class ChatResultEncoder(json.JSONEncoder):
-    def default(self, obj):
+    def default(self, obj: Any) -> Any:
         if isinstance(obj, ChatResult):
             # Convert ChatResult to dictionary with relevant fields
             return {
@@ -73,7 +76,7 @@ class PodcastStudio:
             work_dir=self.work_dir,
         )
 
-    def _load_llm_config(self) -> dict:
+    def _load_llm_config(self) -> dict[str, Any]:
         """Load LLM configuration."""
         return {
             "config_list": [
@@ -86,9 +89,8 @@ class PodcastStudio:
 
     def generate_script(self, content: str) -> dict[str, Any]:
         """Generate a podcast script using AgentsManager and return the final script and chat log."""
-        # For debugging
-        print(f"DEBUG - Content length: {len(content) if content else 0}")
-        print(f"DEBUG - Content preview: {content[:100] if content else 'None'}")
+        logger.debug("Content length: %d", len(content) if content else 0)
+        logger.debug("Content preview: %s", content[:100] if content else "None")
 
         #
         # WIP: adapt the DocumentAgent to handle the content directly.
@@ -103,9 +105,8 @@ class PodcastStudio:
         )
         initial_message = self.prompt_manager.get_prompt(PromptType.USER_MESSAGE)
 
-        # For debugging
-        print(f"DEBUG - Initial message length: {len(initial_message)}")
-        print(f"DEBUG - Initial message preview: {initial_message[:100]}")
+        logger.debug("Initial message length: %d", len(initial_message))
+        logger.debug("Initial message preview: %s", initial_message[:100])
 
         chat_result, final_state, _ = self.agents_manager.run_swarm_chat(
             initial_message
@@ -120,7 +121,10 @@ class PodcastStudio:
         }
 
         # Use custom encoder for JSON serialization
-        return json.loads(json.dumps(script_data, cls=ChatResultEncoder))
+        script: dict[str, Any] = json.loads(
+            json.dumps(script_data, cls=ChatResultEncoder)
+        )
+        return script
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
         """Generate the podcast audio from the script using TTS."""
@@ -128,7 +132,7 @@ class PodcastStudio:
         temp_dir.mkdir(exist_ok=True)
 
         # Gather all segments from each section
-        script_segments: list[tuple[str, dict]] = []
+        script_segments: list[tuple[str, dict[str, Any]]] = []
         for section_id in sorted(script["sections"].keys()):
             section = script["sections"][section_id]
             for segment in section.get("segments", []):

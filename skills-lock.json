@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "quality-gates": {
+      "source": "pentoai/quality-gates-skills",
+      "commit": "4d4923e5f8d6e75db8d1b2e900b8b69e4c4155de",
+      "sourceType": "github",
+      "skillPath": "skills/quality-gates/SKILL.md",
+      "computedHash": "44964f140d5901fc7d7335b54dec8c0f81fc9fbc5765f958f4066a795e9f51be"
+    }
+  }
+}
