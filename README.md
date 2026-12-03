@@ -51,7 +51,7 @@ The main objective of NeuralNoise is to create a Python package that simplifies 
 
 ## Installation
 
-NeuralNoise needs Python 3.11 and [FFmpeg](https://ffmpeg.org/) (used to read and write audio).
+NeuralNoise needs Python 3.11 to 3.13 and [FFmpeg](https://ffmpeg.org/) (used to read and write audio).
 
 1. Install the package:
 
@@ -67,34 +67,39 @@ NeuralNoise needs Python 3.11 and [FFmpeg](https://ffmpeg.org/) (used to read an
    pip install .
    ```
 
-2. Set up your API keys:
+2. Create the configuration and set your API keys:
 
-   - Create a `.env` file in the project root
-   - Add your ElevenLabs API key, and the API key of the LLM provider your configuration
-     uses (the bundled configuration runs the agents on OpenAI):
+   ```
+   nn init
+   ```
 
-     ```
-     OPENAI_API_KEY=your_openai_api_key
-     ELEVENLABS_API_KEY=your_elevenlabs_api_key
-
-     # Optional: other LLM providers
-     ANTHROPIC_API_KEY=your_anthropic_api_key
-     GEMINI_API_KEY=your_gemini_api_key
-     FIRECRAWL_API_KEY=your_firecrawl_api_key
-     ```
-
-   any-llm reads each provider's key from its usual environment variable; see
-   [its provider list](https://mozilla-ai.github.io/any-llm/providers/).
+   It asks about the show, the hosts, their ElevenLabs voices and the LLM, writes
+   `neuralnoise.json`, and asks for the API keys it needs (typed hidden, saved to `.env`):
+   `ELEVENLABS_API_KEY` and the key of your LLM's provider (`OPENAI_API_KEY` for the
+   default model). any-llm reads each provider's key from its usual environment variable;
+   see [its provider list](https://mozilla-ai.github.io/any-llm/providers/).
 
    Web pages are read with [Firecrawl](https://www.firecrawl.dev/), which renders
    JavaScript and gets past bot checks. It works without a key on its free tier; a
-   `FIRECRAWL_API_KEY` raises the limits.
+   `FIRECRAWL_API_KEY` in `.env` raises the limits.
+
+   Without a terminal (an agent or a script), `nn init` asks nothing: it takes the
+   defaults, any answers given with `--set`, and reports the missing keys instead of
+   asking for them:
+
+   ```
+   nn init --yes \
+     --set show.name="Rust Weekly" \
+     --set llm.model=anthropic:claude-sonnet-5-5 \
+     --set speakers.speaker1.settings.voice_id=<voice id>
+   ```
+
+   `nn init --help` lists the keys; any other key of the configuration works too.
+   `nn voices` lists the voices of your ElevenLabs account and their IDs.
 
 ## Usage
 
-To run the NeuralNoise application first make sure that you create a configuration file you want to use. There are examples in the `config` folder.
-
-Then you can run the application with:
+With `neuralnoise.json` in the current folder (see `nn init` above), run:
 
 ```
 nn generate --name <name> <url|file> [<url|file>...]
@@ -108,13 +113,18 @@ nn generate --name <name> --topic "The state of Rust in 2026"
 ```
 
 The script is saved to `output/<name>/script.json` and the show notes written by the Post
-producer to `output/<name>/show_notes.md`.
+producer to `output/<name>/show_notes.md`. Pass `--config <file>` to use another
+configuration, for example one per show.
+
+To change what the agents are told, `nn init --prompts` copies the default prompts to
+`prompts/` and points the configuration at them.
 
 ## Choosing the models
 
 Models are [any-llm](https://mozilla-ai.github.io/any-llm/providers/) model names,
 `<provider>:<model>`. The `llm` section of the configuration picks the model of the agents
-(`openai:gpt-6.1-terra` by default), and `agent_models` gives one agent its own model:
+(`openai:gpt-6.1-terra` by default; `nn init --set llm.model=<model>` picks another), and
+`agent_models` gives one agent its own model:
 
 ```json
 "llm": {

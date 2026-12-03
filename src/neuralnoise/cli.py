@@ -1,21 +1,40 @@
 import logging
+import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 from pydub import AudioSegment
 from pydub.exceptions import CouldntDecodeError
 from tabulate import tabulate
 
 from neuralnoise.extract import extract_content
+from neuralnoise.models import StudioConfig
 from neuralnoise.studio import curate_content, generate_podcast_episode
+from neuralnoise.tts import list_voices
 from neuralnoise.utils import package_root
+from neuralnoise.wizard import (
+    ELEVENLABS_API_KEY,
+    QUESTIONS,
+    build_config,
+    default_config,
+    get_value,
+    missing_api_keys,
+    parse_assignments,
+    save_api_key,
+)
+
+DEFAULT_CONFIG = Path("neuralnoise.json")
+ENV_FILE = Path(".env")
+PROMPTS_DIR = Path("prompts")
 
 app = typer.Typer()
 
-load_dotenv()
+# The .env of the folder the command runs in (or of a folder above it).
+load_dotenv(find_dotenv(usecwd=True))
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
@@ -52,7 +71,7 @@ def generate(
     ] = None,
     config: Annotated[
         Path, typer.Option(help="Path to the podcast configuration file")
-    ] = Path("config/config_elevenlabs.json"),
+    ] = DEFAULT_CONFIG,
     only_script: Annotated[
         bool, typer.Option(help="Only generate the script and exit")
     ] = False,
@@ -62,10 +81,17 @@ def generate(
 
     For example:
 
-    nn generate <url|file> [<url|file>...] --name <name> --config config/config_elevenlabs.json
+    nn generate <url|file> [<url|file>...] --name <name>
 
-    nn generate --topic "<topic>" --name <name>
+    nn generate --topic "<topic>" --name <name> --config my-show.json
     """
+    if not config.exists():
+        typer.secho(
+            f"No configuration at {config}. Create one with `nn init`.",
+            fg=typer.colors.RED,
+        )
+        raise typer.Exit(1)
+
     typer.secho(f"Generating podcast episode {name}", fg=typer.colors.GREEN)
 
     output_dir = Path("output") / name
@@ -158,39 +184,141 @@ def list_episodes() -> None:
     typer.echo(table)
 
 
+def _in_terminal() -> bool:
+    return sys.stdin.isatty()
+
+
+def _ask(answers: dict[str, str]) -> dict[str, str]:
+    """Ask the questions ``answers`` does not answer yet."""
+    defaults = default_config()
+    asked = {
+        question.key: typer.prompt(
+            question.text, default=str(get_value(defaults, question.key))
+        )
+        for question in QUESTIONS
+        if question.key not in answers
+    }
+    return {**asked, **answers}
+
+
+def _ask_api_keys(config: StudioConfig, interactive: bool) -> None:
+    """Ask for the missing API keys and save them to .env; report the ones still
+    missing."""
+    if interactive:
+        for names in missing_api_keys(config):
+            value = typer.prompt(
+                f"{names[0]} (Enter to skip)",
+                default="",
+                hide_input=True,
+                show_default=False,
+            )
+            if value:
+                save_api_key(ENV_FILE, names[0], value)
+    for names in missing_api_keys(config):
+        typer.secho(
+            f"Missing {' or '.join(names)}: add it to {ENV_FILE} or the environment.",
+            fg=typer.colors.YELLOW,
+        )
+
+
+def _copy_prompts(path: Path) -> None:
+    if path.exists():
+        typer.echo(f"Directory {path} already exists; keeping its prompts.")
+        return
+    try:
+        shutil.copytree(package_root / "prompts", path)
+    except OSError as error:
+        typer.secho(f"Error copying the prompts: {error}", fg=typer.colors.RED)
+        raise typer.Exit(1) from error
+    typer.echo(f"Copied the default prompts to {path}; edit them to change the show.")
+
+
 @app.command()
 def init(
-    output_path: Annotated[
-        Path,
+    output: Annotated[
+        Path, typer.Option("--output", "-o", help="Where to write the configuration")
+    ] = DEFAULT_CONFIG,
+    assignments: Annotated[
+        list[str] | None,
         typer.Option(
-            "--output",
-            "-o",
-            help="Directory where prompts will be copied to",
-            show_default=True,
+            "--set",
+            help="Answer a question up front, as key=value. Keys: "
+            + ", ".join(question.key for question in QUESTIONS)
+            + ", or any other key of the configuration.",
         ),
-    ] = Path("prompts"),
+    ] = None,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes", "-y", help="Ask nothing: take the defaults and the --set values"
+        ),
+    ] = False,
+    force: Annotated[
+        bool, typer.Option(help="Overwrite the configuration if it exists")
+    ] = False,
+    prompts: Annotated[
+        bool,
+        typer.Option(help=f"Also copy the default prompts to {PROMPTS_DIR}/"),
+    ] = False,
 ) -> None:
     """
-    Initialize a local copy of the default prompts.
-    Creates a directory with the default prompt templates.
+    Create the podcast configuration, asking about the show, the hosts and the API keys.
+
+    Without a terminal (an agent, a script) it asks nothing, like --yes.
 
     Example:
         nn init
-        nn init --output custom/path/prompts
+        nn init --yes --set show.name="Rust Weekly" --set llm.model=anthropic:claude-sonnet-5-5
     """
-    source_dir = package_root / "prompts"
+    if output.exists() and not force:
+        typer.secho(
+            f"{output} already exists; pass --force to overwrite it.",
+            fg=typer.colors.RED,
+        )
+        raise typer.Exit(1)
 
-    if output_path.exists():
-        typer.echo(f"Directory {output_path} already exists. Skipping initialization.")
-        return
-
+    interactive = not yes and _in_terminal()
     try:
-        shutil.copytree(source_dir, output_path)
-        typer.echo(f"Successfully created prompts directory at {output_path}")
-        typer.echo("You can now customize these prompts for your podcast generation.")
-    except OSError as e:
-        typer.echo(f"Error creating prompts directory: {e}")
-        raise typer.Exit(1) from e
+        answers = parse_assignments(assignments or [])
+        if prompts:
+            answers["prompts_dir"] = str(PROMPTS_DIR)
+        config = build_config(_ask(answers) if interactive else answers)
+    except ValueError as error:
+        typer.secho(f"Invalid configuration: {error}", fg=typer.colors.RED)
+        raise typer.Exit(1) from error
+
+    if prompts:
+        _copy_prompts(PROMPTS_DIR)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(config.model_dump_json(indent=2, exclude_none=True) + "\n")
+    typer.secho(f"Wrote {output}", fg=typer.colors.GREEN)
+
+    _ask_api_keys(config, interactive)
+    config_option = "" if output == DEFAULT_CONFIG else f" --config {output}"
+    typer.echo(f"Next: nn generate --name <episode>{config_option} <url|file>")
+
+
+@app.command()
+def voices(
+    search: Annotated[
+        str | None, typer.Option(help="Only the voices whose name matches")
+    ] = None,
+) -> None:
+    """
+    List the ElevenLabs voices of your account, to pick the hosts' voice IDs.
+    """
+    if not os.getenv(ELEVENLABS_API_KEY):
+        typer.secho(
+            f"Set {ELEVENLABS_API_KEY} in {ENV_FILE} or the environment.",
+            fg=typer.colors.RED,
+        )
+        raise typer.Exit(1)
+    rows = list_voices(search)
+    if not rows:
+        typer.echo("No voices found.")
+        return
+    headers = ["Voice ID", "Name", "Category", "Labels"]
+    typer.echo(tabulate(rows, headers=headers, tablefmt="simple"))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 from pydantic import ValidationError
 
@@ -10,15 +8,13 @@ from neuralnoise.models import (
     StudioConfig,
     VoiceSettings,
 )
+from neuralnoise.utils import package_root
 
-CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+DEFAULT_CONFIG = package_root / "default_config.json"
 
 
-@pytest.mark.parametrize(
-    "path", sorted(CONFIG_DIR.glob("*.json")), ids=lambda p: p.name
-)
-def test_bundled_configs_are_valid(path: Path) -> None:
-    config = StudioConfig.model_validate_json(path.read_text())
+def test_default_config_is_valid() -> None:
+    config = StudioConfig.model_validate_json(DEFAULT_CONFIG.read_text())
     assert config.show.name
     assert set(config.speakers) == {"speaker1", "speaker2"}
 
@@ -57,7 +53,5 @@ def test_show_notes_markdown() -> None:
 
 
 def test_studio_config_has_no_sponsors_by_default() -> None:
-    config = StudioConfig.model_validate_json(
-        (CONFIG_DIR / "config_elevenlabs.json").read_text()
-    )
+    config = StudioConfig.model_validate_json(DEFAULT_CONFIG.read_text())
     assert config.sponsors == []

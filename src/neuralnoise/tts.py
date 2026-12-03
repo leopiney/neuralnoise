@@ -2,12 +2,38 @@
 
 import os
 from pathlib import Path
+from typing import NamedTuple
 
 from pydub import AudioSegment
 
 from neuralnoise.models import Speaker
 
 MAX_RETRIES = 5
+
+
+class Voice(NamedTuple):
+    voice_id: str
+    name: str
+    category: str
+    labels: str
+    """Gender, age, accent and the like, comma separated."""
+
+
+def list_voices(search: str | None = None) -> list[Voice]:
+    """The voices of the ElevenLabs account: its own and the ones it saved."""
+    from elevenlabs.client import ElevenLabs
+
+    client = ElevenLabs(api_key=os.getenv("ELEVENLABS_API_KEY"))
+    page = client.voices.search(search=search, page_size=100)
+    return [
+        Voice(
+            voice.voice_id,
+            voice.name or "",
+            voice.category or "",
+            ", ".join((voice.labels or {}).values()),
+        )
+        for voice in page.voices
+    ]
 
 
 def synthesize_speech(content: str, speaker: Speaker) -> bytes:

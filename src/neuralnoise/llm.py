@@ -146,3 +146,21 @@ async def _model_response(
         finish_reason=finish_reason,
         response_id=completion.id,
     )
+
+
+def api_key_names(model: str) -> tuple[str, ...]:
+    """The environment variables that hold the API key of ``model``'s provider; any one
+    of them will do. A local provider (Ollama, for one) needs none.
+
+    Raises ``ValueError`` for a model name that is not ``<provider>:<model>`` with a
+    provider any-llm supports.
+    """
+    from any_llm import AnyLLM, UnsupportedProviderError
+
+    try:
+        provider, _ = AnyLLM.split_model_provider(model)
+        names = AnyLLM.get_provider_class(provider).ENV_API_KEY_NAME
+    except UnsupportedProviderError as error:
+        raise ValueError(str(error)) from error
+    # any-llm writes alternatives as "GEMINI_API_KEY/GOOGLE_API_KEY", and no key as "None".
+    return tuple(name for name in str(names).split("/") if name not in ("", "None"))

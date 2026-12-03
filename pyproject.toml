@@ -63,6 +63,7 @@ packages = ["src/neuralnoise"]
 include = [
   "src/neuralnoise/**/*.py",
   "src/neuralnoise/prompts/**/*.xml",
+  "src/neuralnoise/default_config.json",
   "LICENSE",
   "README.md",
 ]
@@ -175,7 +176,7 @@ type = "layers"
 containers = ["neuralnoise"]
 layers = [
     "cli",
-    "studio",
+    "studio | wizard",
     "extract | tts | prompt_manager | llm",
     "models | utils",
 ]

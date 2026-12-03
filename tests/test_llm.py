@@ -13,7 +13,7 @@ from any_llm import AnyLLM
 from any_llm.types.completion import ChatCompletion
 from pydantic import BaseModel
 
-from neuralnoise.llm import DEFAULT_MAX_RETRIES, AnyLLMConfig
+from neuralnoise.llm import DEFAULT_MAX_RETRIES, AnyLLMConfig, api_key_names
 
 MODEL = "openai:gpt-6-luna"
 
@@ -178,3 +178,21 @@ def test_config() -> None:
     assert config.provider is ModelProvider.OPENAI
     assert config.copy() == config
     assert config.copy() is not config
+
+
+@pytest.mark.parametrize(
+    ("model", "names"),
+    [
+        ("openai:gpt-6-luna", ("OPENAI_API_KEY",)),
+        ("gemini:gemini-3.8-flash", ("GEMINI_API_KEY", "GOOGLE_API_KEY")),
+        ("ollama:llama4", ()),
+    ],
+)
+def test_api_key_names(model: str, names: tuple[str, ...]) -> None:
+    assert api_key_names(model) == names
+
+
+@pytest.mark.parametrize("model", ["gpt-6", "nope:model"])
+def test_api_key_names_rejects_unknown_models(model: str) -> None:
+    with pytest.raises(ValueError, match=r"model|provider"):
+        api_key_names(model)

@@ -73,3 +73,23 @@ def test_generate_audio_segment_is_cached(
 
     assert output.read_bytes() == b"mp3"
     client.return_value.text_to_speech.convert.assert_called_once()
+
+
+def test_list_voices(client: MagicMock) -> None:
+    voice = MagicMock(
+        voice_id="v1",
+        category="premade",
+        labels={"gender": "female", "accent": "british"},
+    )
+    voice.name = "Alice"
+    unlabeled = MagicMock(voice_id="v2", category=None, labels=None)
+    unlabeled.name = None
+    client.return_value.voices.search.return_value.voices = [voice, unlabeled]
+
+    assert tts.list_voices("ali") == [
+        tts.Voice("v1", "Alice", "premade", "female, british"),
+        tts.Voice("v2", "", "", ""),
+    ]
+    client.return_value.voices.search.assert_called_once_with(
+        search="ali", page_size=100
+    )

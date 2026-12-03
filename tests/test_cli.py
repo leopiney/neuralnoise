@@ -6,7 +6,9 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
-from neuralnoise import cli
+from neuralnoise import cli, tts
+from neuralnoise.models import StudioConfig
+from neuralnoise.utils import package_root
 
 runner = CliRunner()
 
@@ -14,7 +16,18 @@ runner = CliRunner()
 @pytest.fixture(autouse=True)
 def in_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    # Set, then deleted, so the teardown also removes a key `nn init` saved.
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
     return tmp_path
+
+
+@pytest.fixture
+def config_file(in_tmp_dir: Path) -> Path:
+    path = in_tmp_dir / "neuralnoise.json"
+    path.write_text((package_root / "default_config.json").read_text())
+    return path
 
 
 def test_list_without_output_folder() -> None:
@@ -68,37 +81,21 @@ def test_get_audio_length_of_undecodable_file(in_tmp_dir: Path) -> None:
     assert cli.get_audio_length(path) == -1.0
 
 
-def test_init_copies_default_prompts(in_tmp_dir: Path) -> None:
-    result = runner.invoke(cli.app, ["init", "-o", "my-prompts"])
-    assert result.exit_code == 0
-    assert (in_tmp_dir / "my-prompts" / "planner.system.xml").exists()
-
-    again = runner.invoke(cli.app, ["init", "-o", "my-prompts"])
-    assert "already exists" in again.output
-
-
-def test_init_reports_copy_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(*_args: Any) -> None:
-        raise PermissionError("denied")
-
-    monkeypatch.setattr(shutil, "copytree", fail)
-    result = runner.invoke(cli.app, ["init"])
-    assert result.exit_code == 1
-    assert "denied" in result.output
-
-
+@pytest.mark.usefixtures("config_file")
 def test_generate_requires_input() -> None:
     result = runner.invoke(cli.app, ["generate", "--name", "ep"])
     assert result.exit_code == 1
     assert "No input provided" in result.output
 
 
+@pytest.mark.usefixtures("config_file")
 def test_generate_reports_unreadable_sources() -> None:
     result = runner.invoke(cli.app, ["generate", "--name", "ep", "not-a-source"])
     assert result.exit_code == 1
     assert "Invalid input: not-a-source" in result.output
 
 
+@pytest.mark.usefixtures("config_file")
 def test_generate_extracts_then_reuses_content(
     in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -121,11 +118,12 @@ def test_generate_extracts_then_reuses_content(
         "from ['a.txt']"
     )
     assert calls == [
-        ("ep", "from ['a.txt']", Path("config/config_elevenlabs.json"), False),
-        ("ep", "from ['a.txt']", Path("config/config_elevenlabs.json"), True),
+        ("ep", "from ['a.txt']", Path("neuralnoise.json"), False),
+        ("ep", "from ['a.txt']", Path("neuralnoise.json"), True),
     ]
 
 
+@pytest.mark.usefixtures("config_file")
 def test_generate_curates_content_about_a_topic(
     in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -144,7 +142,123 @@ def test_generate_curates_content_about_a_topic(
     )
 
     assert result.exit_code == 0, result.output
-    assert curated == [("Rust", Path("config/config_elevenlabs.json"))]
+    assert curated == [("Rust", Path("neuralnoise.json"))]
     assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == (
         "from ['a.txt']\n\nsources about Rust"
     )
+
+
+def test_generate_without_config() -> None:
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
+    assert result.exit_code == 1
+    assert "Create one with `nn init`" in result.output
+
+
+def load(path: Path) -> StudioConfig:
+    return StudioConfig.model_validate_json(path.read_text())
+
+
+def test_init_without_terminal_asks_nothing(in_tmp_dir: Path) -> None:
+    result = runner.invoke(
+        cli.app,
+        ["init", "--set", "show.name=Rust Weekly", "--set", "show.min_segments=3"],
+    )
+
+    assert result.exit_code == 0, result.output
+    config = load(in_tmp_dir / "neuralnoise.json")
+    assert (config.show.name, config.show.min_segments) == ("Rust Weekly", 3)
+    assert config.speakers["speaker1"].name == "Zach"
+    assert "Missing OPENAI_API_KEY" in result.output
+    assert "Missing ELEVENLABS_API_KEY" in result.output
+    assert "Next: nn generate --name <episode> <url|file>" in result.output
+    assert not (in_tmp_dir / ".env").exists()
+
+
+def test_init_asks_the_questions_and_the_keys(
+    in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "_in_terminal", lambda: True)
+    # The model is answered with --set; Enter takes a question's default.
+    answers = ["Tech Tonic", "", "Spanish", "Ana", "", "", "", "", ""]
+    keys = ["sk-ant-test", ""]
+    result = runner.invoke(
+        cli.app,
+        ["init", "-o", "shows/tech.json", "--set", "llm.model=anthropic:claude-x"],
+        input="\n".join(answers + keys) + "\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    config = load(in_tmp_dir / "shows" / "tech.json")
+    assert (config.show.name, config.show.language) == ("Tech Tonic", "Spanish")
+    assert config.llm.model == "anthropic:claude-x"
+    assert config.speakers["speaker1"].name == "Ana"
+    assert config.speakers["speaker2"].name == "Emily"
+    assert (in_tmp_dir / ".env").read_text() == "ANTHROPIC_API_KEY=sk-ant-test\n"
+    assert "Missing ANTHROPIC_API_KEY" not in result.output
+    assert "Missing ELEVENLABS_API_KEY" in result.output
+    assert "--config shows/tech.json" in result.output
+
+
+@pytest.mark.usefixtures("config_file")
+def test_init_does_not_overwrite() -> None:
+    result = runner.invoke(cli.app, ["init", "--yes"])
+    assert result.exit_code == 1
+    assert "pass --force" in result.output
+
+    forced = runner.invoke(cli.app, ["init", "--yes", "--force"])
+    assert forced.exit_code == 0, forced.output
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    ["show.min_segments=many", "llm.model=gpt-6", "show.name.short=x", "show.name"],
+)
+def test_init_rejects_invalid_answers(in_tmp_dir: Path, assignment: str) -> None:
+    result = runner.invoke(cli.app, ["init", "--set", assignment])
+    assert result.exit_code == 1
+    assert "Invalid configuration" in result.output
+    assert not (in_tmp_dir / "neuralnoise.json").exists()
+
+
+def test_init_copies_the_prompts(in_tmp_dir: Path) -> None:
+    result = runner.invoke(cli.app, ["init", "--prompts"])
+    assert result.exit_code == 0, result.output
+    assert (in_tmp_dir / "prompts" / "planner.system.xml").exists()
+    assert load(in_tmp_dir / "neuralnoise.json").prompts_dir == Path("prompts")
+
+    again = runner.invoke(cli.app, ["init", "--prompts", "--force"])
+    assert "already exists; keeping its prompts" in again.output
+
+
+def test_init_reports_prompt_copy_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_args: Any) -> None:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(shutil, "copytree", fail)
+    result = runner.invoke(cli.app, ["init", "--prompts"])
+    assert result.exit_code == 1
+    assert "denied" in result.output
+
+
+def test_voices_needs_the_elevenlabs_key() -> None:
+    result = runner.invoke(cli.app, ["voices"])
+    assert result.exit_code == 1
+    assert "ELEVENLABS_API_KEY" in result.output
+
+
+def test_voices_lists_the_account_voices(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    searches: list[str | None] = []
+
+    def fake_list_voices(search: str | None) -> list[tts.Voice]:
+        searches.append(search)
+        return [tts.Voice("v1", "Alice", "premade", "female")] if search else []
+
+    monkeypatch.setattr(cli, "list_voices", fake_list_voices)
+
+    found = runner.invoke(cli.app, ["voices", "--search", "ali"])
+    assert found.exit_code == 0, found.output
+    assert "v1" in found.output
+    assert "Alice" in found.output
+    assert "No voices found." in runner.invoke(cli.app, ["voices"]).output
+    assert searches == ["ali", None]
