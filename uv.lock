@@ -1617,7 +1617,7 @@ wheels = [
 
 [[package]]
 name = "neuralnoise"
-version = "2.0.1"
+version = "3.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "ag2", extra = ["openai"] },

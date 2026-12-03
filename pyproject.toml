@@ -1,6 +1,6 @@
 [project]
 name = "neuralnoise"
-version = "2.0.1"
+version = "3.0.0"
 description = "An AI-powered podcast studio that uses multiple AI agents working together."
 authors = [
     { name = "Leonardo Piñeyro", email = "leopiney@gmail.com" }
