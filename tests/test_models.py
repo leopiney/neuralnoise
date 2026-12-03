@@ -58,6 +58,6 @@ def test_show_notes_markdown() -> None:
 
 def test_studio_config_has_no_sponsors_by_default() -> None:
     config = StudioConfig.model_validate_json(
-        (CONFIG_DIR / "config_openai.json").read_text()
+        (CONFIG_DIR / "config_elevenlabs.json").read_text()
     )
     assert config.sponsors == []

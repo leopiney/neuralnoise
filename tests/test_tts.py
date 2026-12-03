@@ -1,4 +1,4 @@
-"""The TTS providers, with mocked SDK clients standing in for the real services."""
+"""Text to speech, with a mocked ElevenLabs client standing in for the service."""
 
 from pathlib import Path
 from typing import Any
@@ -6,73 +6,70 @@ from unittest.mock import MagicMock
 
 import elevenlabs.client
 import pytest
+from pydantic import ValidationError
 from pydub import AudioSegment
 
 from neuralnoise import tts
 from neuralnoise.models import Speaker
 
 
-def speaker(provider: str, **settings: Any) -> Speaker:
+def speaker(**settings: Any) -> Speaker:
     return Speaker.model_validate(
         {
             "name": "Zach",
             "about": "Host",
-            "settings": {"provider": provider, "voice_id": "voice-1", **settings},
+            "settings": {"voice_id": "voice-1", **settings},
         }
     )
 
 
-@pytest.mark.parametrize("with_settings", [True, False])
-def test_elevenlabs(monkeypatch: pytest.MonkeyPatch, with_settings: bool) -> None:
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     client = MagicMock()
-    client.return_value.text_to_speech.convert.return_value = [b"mp3"]
+    client.return_value.text_to_speech.convert.return_value = iter([b"mp", b"3"])
     monkeypatch.setattr(elevenlabs.client, "ElevenLabs", client)
-    voice = {"stability": 0.4, "similarity_boost": 0.6, "speaker_boost": True}
-    settings = {"voice_settings": voice} if with_settings else {}
+    return client
 
-    audio = tts.generate_audio_segment_elevenlabs(
-        "Hello", speaker("elevenlabs", **settings)
-    )
 
-    assert audio == [b"mp3"]
+def test_speech_with_voice_settings(client: MagicMock) -> None:
+    voice = {"stability": 0.4, "similarity_boost": 0.6}
+
+    audio = tts.synthesize_speech("Hello", speaker(voice_settings=voice))
+
+    assert audio == b"mp3"
     call = client.return_value.text_to_speech.convert.call_args
     assert call.args == ("voice-1",)
     assert call.kwargs["text"] == "Hello"
-    assert call.kwargs["model_id"] == "eleven_multilingual_v2"
-    voice_settings = call.kwargs["voice_settings"]
-    if with_settings:
-        assert (voice_settings.stability, voice_settings.similarity_boost) == (0.4, 0.6)
-        assert voice_settings.use_speaker_boost is True
-    else:
-        assert voice_settings is None
+    assert call.kwargs["model_id"] == "eleven_v4"
+    assert call.kwargs["output_format"] == "mp3_44100_128"
+    assert call.kwargs["request_options"] == {"max_retries": tts.MAX_RETRIES}
+    # Settings left out are not sent, so the voice keeps its own.
+    sent = call.kwargs["voice_settings"].model_dump(exclude_none=True)
+    assert sent == voice
 
 
-def test_openai(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = MagicMock()
-    client.return_value.audio.speech.create.return_value.content = b"openai-mp3"
-    monkeypatch.setattr(tts, "OpenAI", client)
+def test_speech_without_voice_settings(client: MagicMock) -> None:
+    tts.synthesize_speech("Hello", speaker(voice_model="eleven_v4_turbo"))
 
-    audio = tts.generate_audio_segment_openai(
-        "Hello", speaker("openai", voice_model="tts-1")
-    )
+    call = client.return_value.text_to_speech.convert.call_args
+    assert call.kwargs["model_id"] == "eleven_v4_turbo"
+    assert call.kwargs["voice_settings"] is None
 
-    assert audio == [b"openai-mp3"]
-    client.return_value.audio.speech.create.assert_called_once_with(
-        model="tts-1", voice="voice-1", input="Hello"
-    )
+
+def test_other_providers_are_rejected() -> None:
+    with pytest.raises(ValidationError):
+        speaker(provider="openai")
 
 
 def test_generate_audio_segment_is_cached(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, client: MagicMock
 ) -> None:
-    provider = MagicMock(return_value=[b"au", b"dio"])
     silence = AudioSegment.silent(duration=100)
-    monkeypatch.setitem(tts.TTS_PROVIDERS, "openai", provider)
     monkeypatch.setattr(AudioSegment, "from_mp3", lambda _path: silence)
     output = tmp_path / "segment.mp3"
 
-    assert tts.generate_audio_segment("Hi", speaker("openai"), output) is silence
-    tts.generate_audio_segment("Hi", speaker("openai"), output)
+    assert tts.generate_audio_segment("Hi", speaker(), output) is silence
+    tts.generate_audio_segment("Hi", speaker(), output)
 
-    assert output.read_bytes() == b"audio"
-    provider.assert_called_once()
+    assert output.read_bytes() == b"mp3"
+    client.return_value.text_to_speech.convert.assert_called_once()

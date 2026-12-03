@@ -121,8 +121,8 @@ def test_generate_extracts_then_reuses_content(
         "from ['a.txt']"
     )
     assert calls == [
-        ("ep", "from ['a.txt']", Path("config/config_openai.json"), False),
-        ("ep", "from ['a.txt']", Path("config/config_openai.json"), True),
+        ("ep", "from ['a.txt']", Path("config/config_elevenlabs.json"), False),
+        ("ep", "from ['a.txt']", Path("config/config_elevenlabs.json"), True),
     ]
 
 
@@ -144,7 +144,7 @@ def test_generate_curates_content_about_a_topic(
     )
 
     assert result.exit_code == 0, result.output
-    assert curated == [("Rust", Path("config/config_openai.json"))]
+    assert curated == [("Rust", Path("config/config_elevenlabs.json"))]
     assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == (
         "from ['a.txt']\n\nsources about Rust"
     )

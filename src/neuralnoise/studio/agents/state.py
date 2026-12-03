@@ -22,6 +22,17 @@ EDITOR = "EditorAgent"
 SPONSOR = "SponsorAgent"
 POST_PRODUCER = "PostProducerAgent"
 
+AGENT_NAMES = (
+    CONTENT_CURATOR,
+    CONTENT_SUMMARIZER,
+    CONTENT_ANALYZER,
+    PLANNER,
+    SCRIPT_GENERATOR,
+    EDITOR,
+    SPONSOR,
+    POST_PRODUCER,
+)
+
 _ANY = TypeAdapter(Any)
 
 

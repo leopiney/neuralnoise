@@ -4,15 +4,16 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ag2.config import OpenAIConfig
 from pydub import AudioSegment
 from pydub.effects import normalize
 from tqdm.auto import tqdm
 
-from neuralnoise.models import StudioConfig
+from neuralnoise.llm import AnyLLMConfig
+from neuralnoise.models import LLMSettings, StudioConfig
 from neuralnoise.prompt_manager import PromptManager, PromptType
 from neuralnoise.studio.agents.agents_manager import AgentsManager
 from neuralnoise.studio.agents.content_curator_agent import ContentCurator
+from neuralnoise.studio.agents.state import AGENT_NAMES, CONTENT_CURATOR
 from neuralnoise.tts import generate_audio_segment
 
 
@@ -23,9 +24,18 @@ def load_config(config: StudioConfig | str | Path) -> StudioConfig:
     return StudioConfig.model_validate_json(Path(config).read_text())
 
 
-def default_model_config() -> OpenAIConfig:
-    """Every agent uses gpt-4o; the API key is read from OPENAI_API_KEY."""
-    return OpenAIConfig(model="gpt-4o")
+def model_configs(settings: LLMSettings) -> dict[str, AnyLLMConfig]:
+    """The model of each agent, by agent name: its own model if ``settings`` names
+    one, otherwise the default model."""
+    if unknown := set(settings.agent_models) - set(AGENT_NAMES):
+        raise ValueError(
+            f"Unknown agents in llm.agent_models: {sorted(unknown)}. "
+            f"The agents are {list(AGENT_NAMES)}."
+        )
+    return {
+        name: AnyLLMConfig(model=settings.agent_models.get(name, settings.model))
+        for name in AGENT_NAMES
+    }
 
 
 def create_prompt_manager(config: StudioConfig) -> PromptManager:
@@ -45,10 +55,9 @@ def create_prompt_manager(config: StudioConfig) -> PromptManager:
 def curate_content(topic: str, config: StudioConfig | str | Path) -> str:
     """Research ``topic`` on the web with the ContentCuratorAgent and return the
     content of the sources it picked, ready for :meth:`PodcastStudio.generate_script`."""
-    prompt = create_prompt_manager(load_config(config)).get_prompt(
-        PromptType.CONTENT_CURATOR
-    )
-    curator = ContentCurator(prompt, default_model_config())
+    studio_config = load_config(config)
+    prompt = create_prompt_manager(studio_config).get_prompt(PromptType.CONTENT_CURATOR)
+    curator = ContentCurator(prompt, model_configs(studio_config.llm)[CONTENT_CURATOR])
     return asyncio.run(curator.curate(topic))
 
 
@@ -66,7 +75,7 @@ class PodcastStudio:
         self.config = config
         self.prompt_manager = create_prompt_manager(config)
         self.agents_manager = AgentsManager(
-            config=default_model_config(),
+            config=model_configs(config.llm),
             prompt_manager=self.prompt_manager,
             sponsor_break=bool(config.sponsors),
         )

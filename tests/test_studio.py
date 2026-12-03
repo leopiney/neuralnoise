@@ -3,10 +3,12 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-from ag2.config import OpenAIConfig
 from pydub import AudioSegment
 
+from neuralnoise.llm import AnyLLMConfig
 from neuralnoise.models import (
+    DEFAULT_LLM_MODEL,
+    LLMSettings,
     PodcastScript,
     SharedContext,
     ShowNotes,
@@ -18,8 +20,9 @@ from neuralnoise.prompt_manager import PromptType
 from neuralnoise.studio import generate as generate_module
 from neuralnoise.studio import studio as studio_module
 from neuralnoise.studio.agents.agents_manager import WorkflowResult
+from neuralnoise.studio.agents.state import AGENT_NAMES, CONTENT_CURATOR, EDITOR
 from neuralnoise.studio.generate import generate_podcast_episode
-from neuralnoise.studio.studio import PodcastStudio, curate_content
+from neuralnoise.studio.studio import PodcastStudio, curate_content, model_configs
 
 NOTES = ShowNotes(
     title="Episode",
@@ -54,16 +57,15 @@ def studio(
     tmp_path: Path, studio_config: StudioConfig, monkeypatch: pytest.MonkeyPatch
 ) -> PodcastStudio:
     monkeypatch.setattr(studio_module, "AgentsManager", FakeAgentsManager)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     return PodcastStudio(work_dir=tmp_path / "work", config=studio_config)
 
 
 def test_studio_prepares_prompts_and_agents(studio: PodcastStudio) -> None:
     manager = studio.agents_manager
     assert isinstance(manager, FakeAgentsManager)
-    config = manager.kwargs["config"]
-    assert isinstance(config, OpenAIConfig)
-    assert config.model == "gpt-4o"
+    configs = manager.kwargs["config"]
+    assert set(configs) == set(AGENT_NAMES)
+    assert {config.model for config in configs.values()} == {DEFAULT_LLM_MODEL}
     assert "Test Show" in manager.kwargs["prompt_manager"].get_prompt(
         PromptType.USER_MESSAGE
     )
@@ -88,25 +90,44 @@ def test_studio_with_sponsors_adds_a_sponsor_break(
 def test_curate_content_runs_the_curator(
     tmp_path: Path, studio_config: StudioConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    curators: list[tuple[str, str]] = []
+    curators: list[tuple[str, str, str]] = []
 
     class FakeCurator:
-        def __init__(self, system_prompt: str, config: OpenAIConfig) -> None:
+        def __init__(self, system_prompt: str, config: AnyLLMConfig) -> None:
             self.system_prompt = system_prompt
+            self.model = config.model
 
         async def curate(self, topic: str) -> str:
-            curators.append((self.system_prompt, topic))
+            curators.append((self.system_prompt, topic, self.model))
             return f"sources about {topic}"
 
     monkeypatch.setattr(studio_module, "ContentCurator", FakeCurator)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    studio_config.llm.agent_models = {CONTENT_CURATOR: "gemini:gemini-3.8-flash"}
     config_path = tmp_path / "config.json"
     config_path.write_text(studio_config.model_dump_json())
 
     assert curate_content("Rust", config_path) == "sources about Rust"
-    system_prompt, topic = curators[0]
+    system_prompt, topic, model = curators[0]
     assert topic == "Rust"
+    assert model == "gemini:gemini-3.8-flash"
     assert "Test Show" in system_prompt
+
+
+def test_model_configs_override_the_model_per_agent() -> None:
+    settings = LLMSettings(
+        model="openai:gpt-6-luna", agent_models={EDITOR: "openai:gpt-6.2-sol"}
+    )
+
+    configs = model_configs(settings)
+
+    assert configs[EDITOR].model == "openai:gpt-6.2-sol"
+    assert configs[CONTENT_CURATOR].model == "openai:gpt-6-luna"
+
+
+def test_model_configs_reject_unknown_agents() -> None:
+    settings = LLMSettings(agent_models={"EditorBot": "openai:gpt-6.2-sol"})
+    with pytest.raises(ValueError, match="EditorBot"):
+        model_configs(settings)
 
 
 def test_generate_script_runs_the_agents(studio: PodcastStudio) -> None:

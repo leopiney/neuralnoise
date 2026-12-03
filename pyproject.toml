@@ -10,7 +10,7 @@ readme = "README.md"
 license = { file = "LICENSE" }
 
 keywords = [
-  "ai", "podcast", "notebooklm", "ag2", "autogen", "ai audio generation", "generative ai"
+  "ai", "podcast", "notebooklm", "ag2", "autogen", "any-llm", "ai audio generation", "generative ai"
 ]
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -32,9 +32,11 @@ classifiers = [
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "ag2[openai]>=1.4.0",
+    "any-llm-sdk[gemini,ollama]>=1.56.0",
     # pydub imports audioop, which Python 3.13 removed.
     "audioop-lts>=0.2.2; python_version >= '3.13'",
-    "elevenlabs>=2.80.0",
+    "elevenlabs>=2.81.0",
+    "fast-depends>=3.0.8,<4",
     "firecrawl-py>=4.59.0",
     "openai>=3.61.0",
     "pydantic>=2.14.4",
@@ -49,11 +51,6 @@ dependencies = [
 
 [project.scripts]
 nn = "neuralnoise.cli:app"
-
-[project.optional-dependencies]
-local = [
-    "ag2[ollama]>=1.4.0",
-]
 
 [build-system]
 requires = ["hatchling"]
@@ -143,8 +140,8 @@ max-complexity-allowed = 15
 paths = ["src", "tests"]
 min_confidence = 60
 ignore_decorators = ["@pytest.fixture", "@app.command"]
-# ag2 calls hub listener hooks by name.
-ignore_names = ["on_turn_failed"]
+# ag2 calls hub listener hooks by name, and ModelConfig.create to build a model client.
+ignore_names = ["on_turn_failed", "create"]
 # Pydantic schema module: most fields are read only by serialization and by the LLM
 # response_format, so vulture reports them as unused.
 exclude = ["*/models.py"]
@@ -179,6 +176,6 @@ containers = ["neuralnoise"]
 layers = [
     "cli",
     "studio",
-    "extract | tts | prompt_manager",
+    "extract | tts | prompt_manager | llm",
     "models | utils",
 ]

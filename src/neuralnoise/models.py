@@ -3,20 +3,30 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+DEFAULT_LLM_MODEL = "openai:gpt-6.1-terra"
+DEFAULT_VOICE_MODEL = "eleven_v4"
+
 
 class VoiceSettings(BaseModel):
+    """ElevenLabs voice settings. A setting left out is not sent, so the voice keeps
+    its own; Eleven v4 takes only ``stability`` and ``similarity_boost``."""
+
     stability: float = Field(..., ge=0.0, le=1.0)
     similarity_boost: float = Field(..., ge=0.0, le=1.0)
-    style: float = Field(default=0.0, ge=0.0, le=1.0)
-    speaker_boost: bool = Field(default=False)
+    style: float | None = Field(default=None, ge=0.0, le=1.0)
+    use_speaker_boost: bool | None = None
 
 
 class SpeakerSettings(BaseModel):
+    """An ElevenLabs voice."""
+
     voice_id: str
 
-    provider: Literal["elevenlabs", "openai"] = "elevenlabs"
-    voice_model: Literal["eleven_multilingual_v2", "tts-1", "tts-1-hd"] = (
-        "eleven_multilingual_v2"
+    # The only provider; kept so a configuration for another one fails to load.
+    provider: Literal["elevenlabs"] = "elevenlabs"
+    voice_model: str = Field(
+        default=DEFAULT_VOICE_MODEL,
+        description="ElevenLabs model ID: eleven_v4, eleven_v4_turbo, eleven_v3...",
     )
     voice_settings: VoiceSettings | None = None
 
@@ -45,9 +55,20 @@ class Sponsor(BaseModel):
     )
 
 
+class LLMSettings(BaseModel):
+    """The LLMs the agents run on, as any-llm model names: ``<provider>:<model>``."""
+
+    model: str = DEFAULT_LLM_MODEL
+    agent_models: dict[str, str] = Field(
+        default_factory=dict,
+        description="Model of an agent, by agent name, instead of `model`",
+    )
+
+
 class StudioConfig(BaseModel):
     show: Show
     speakers: dict[str, Speaker]
+    llm: LLMSettings = LLMSettings()
     sponsors: list[Sponsor] = []
     prompts_dir: Path | None = None
 

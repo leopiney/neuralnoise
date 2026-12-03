@@ -52,7 +52,7 @@ def generate(
     ] = None,
     config: Annotated[
         Path, typer.Option(help="Path to the podcast configuration file")
-    ] = Path("config/config_openai.json"),
+    ] = Path("config/config_elevenlabs.json"),
     only_script: Annotated[
         bool, typer.Option(help="Only generate the script and exit")
     ] = False,
@@ -62,7 +62,7 @@ def generate(
 
     For example:
 
-    nn generate <url|file> [<url|file>...] --name <name> --config config/config_openai.json
+    nn generate <url|file> [<url|file>...] --name <name> --config config/config_elevenlabs.json
 
     nn generate --topic "<topic>" --name <name>
     """

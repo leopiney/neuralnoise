@@ -12,12 +12,18 @@ def studio_config() -> StudioConfig:
                 "speaker1": {
                     "name": "Zach",
                     "about": "Host",
-                    "settings": {"provider": "openai", "voice_id": "alloy"},
+                    "settings": {
+                        "provider": "elevenlabs",
+                        "voice_id": "bIHbv24MWmeRgasZH58o",
+                    },
                 },
                 "speaker2": {
                     "name": "Emily",
                     "about": "Co-host",
-                    "settings": {"provider": "openai", "voice_id": "nova"},
+                    "settings": {
+                        "provider": "elevenlabs",
+                        "voice_id": "cgSgspJ2msm6clMCkdW9",
+                    },
                 },
             },
         }
