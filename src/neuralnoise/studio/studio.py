@@ -20,6 +20,7 @@ from neuralnoise.studio.agents.state import (
     CONTENT_CURATOR,
     MEDIA_DESCRIBER,
 )
+from neuralnoise.studio.audio import load_show_audio
 from neuralnoise.tts import generate_audio_segment
 
 
@@ -93,6 +94,8 @@ class PodcastStudio:
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.config = config
+        # Read the music first: a missing file fails before any LLM or TTS call.
+        self.show_audio = load_show_audio(config.audio)
         self.prompt_manager = create_prompt_manager(config)
         self.agents_manager = AgentsManager(
             config=model_configs(config.llm),
@@ -122,7 +125,8 @@ class PodcastStudio:
         }
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
-        """Generate the podcast audio from the script using TTS."""
+        """Generate the podcast audio from the script using TTS, with the music and
+        transitions of the ``audio`` configuration."""
         temp_dir = self.work_dir / "segments"
         temp_dir.mkdir(exist_ok=True)
 
@@ -134,7 +138,12 @@ class PodcastStudio:
         ]
 
         podcast = AudioSegment.empty()
+        section_starts: list[int] = []
+        previous_section = None
         for section_id, segment in tqdm(segments, desc="Generating audio segments"):
+            if previous_section not in (None, section_id):
+                section_starts.append(len(podcast))
+            previous_section = section_id
             speaker = self.config.speakers[segment["speaker"]]
             text = segment["content"].replace("¡", "").replace("¿", "")
             content_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
@@ -143,4 +152,6 @@ class PodcastStudio:
             if blank_duration := segment.get("blank_duration"):
                 podcast += AudioSegment.silent(duration=blank_duration * 1000)
 
-        return normalize(podcast)
+        # Normalized before the music goes in, so the voices sound the same with
+        # or without it.
+        return self.show_audio.mix(normalize(podcast), section_starts)

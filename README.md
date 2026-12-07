@@ -27,6 +27,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 - 🔀 Any LLM: the agents' models are routed through [any-llm](https://github.com/mozilla-ai/any-llm), so they can run on OpenAI, Anthropic, Gemini, Ollama and dozens of other providers
 - 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api)
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
+- 🎵 [Intro and outro music and section transitions](#music-and-sound-effects) of your own
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
 
 <p align="center">
@@ -199,6 +200,30 @@ after the introduction:
 ]
 ```
 
+## Music and sound effects
+
+Add an `audio` section to your configuration file to play your own music before the first
+line and after the last, and a short stinger between two sections:
+
+```json
+"audio": {
+  "intro": "music/intro.mp3",
+  "outro": "music/outro.mp3",
+  "section_transition": "music/whoosh.wav",
+  "fade_in_ms": 1000,
+  "fade_out_ms": 2000,
+  "music_volume_db": -6,
+  "transition_volume_db": -6
+}
+```
+
+- Every key is optional; without the section, the episode is the voices alone.
+- Paths are relative to the folder you run `nn` in, in any format FFmpeg reads.
+- The intro and outro fade in and out (`fade_in_ms`, `fade_out_ms`) and are played at
+  `music_volume_db` dB, the transition at `transition_volume_db` dB, from the level of their
+  files. The voices are normalized on their own, so the music does not change their level.
+- `nn generate` checks that the files exist before it reads any source or calls any model.
+
 ## Want to edit the generated script?
 
 The generated script and audio segments are saved in the `output/<name>` folder. To edit the script:
@@ -220,7 +245,7 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [x] Use the images and videos of the articles: a Media describer turns them into text for the team.
 - [ ] Describe the figures of PDFs, and give videos to the models that take them whole (Gemini).
-- [ ] Add music and sound effects options
+- [x] Add music and sound effects options: intro and outro music and section transitions
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)
 
 ## Contributing

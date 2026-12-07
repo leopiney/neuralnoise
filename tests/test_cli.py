@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -148,6 +149,22 @@ def test_generate_curates_content_about_a_topic(
     assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == (
         "from ['a.txt']\n\nsources about Rust"
     )
+
+
+def test_generate_fails_fast_on_missing_audio_files(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extract = MagicMock()
+    monkeypatch.setattr(cli, "extract_content", extract)
+    config = load(config_file).model_dump(mode="json")
+    config["audio"] = {"intro": "music/intro.mp3"}
+    config_file.write_text(json.dumps(config))
+
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
+
+    assert result.exit_code == 1
+    assert "Audio files not found: music/intro.mp3" in result.output
+    extract.assert_not_called()
 
 
 def test_generate_without_config() -> None:

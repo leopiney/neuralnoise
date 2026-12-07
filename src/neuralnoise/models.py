@@ -65,6 +65,41 @@ class LLMSettings(BaseModel):
     )
 
 
+class AudioSettings(BaseModel):
+    """Music and sound effects mixed around the voices. Paths are read relative to
+    the folder ``nn`` runs in, in any format FFmpeg reads."""
+
+    intro: Path | None = Field(
+        default=None, description="Music played before the first line"
+    )
+    outro: Path | None = Field(
+        default=None, description="Music played after the last line"
+    )
+    section_transition: Path | None = Field(
+        default=None, description="Stinger played between two sections"
+    )
+    fade_in_ms: int = Field(
+        default=1000, ge=0, description="Fade-in of the intro and outro music"
+    )
+    fade_out_ms: int = Field(
+        default=2000, ge=0, description="Fade-out of the intro and outro music"
+    )
+    music_volume_db: float = Field(
+        default=-6.0, description="Gain of the intro and outro music, in dB"
+    )
+    transition_volume_db: float = Field(
+        default=-6.0, description="Gain of the section transition, in dB"
+    )
+
+    def check_files(self) -> None:
+        """Raise ``FileNotFoundError`` naming the audio files that do not exist."""
+        paths = (self.intro, self.outro, self.section_transition)
+        if missing := [p for p in paths if p is not None and not p.is_file()]:
+            raise FileNotFoundError(
+                f"Audio files not found: {', '.join(str(path) for path in missing)}"
+            )
+
+
 class StudioConfig(BaseModel):
     show: Show
     speakers: dict[str, Speaker]
@@ -75,6 +110,9 @@ class StudioConfig(BaseModel):
         "the web pages. Its model must accept images. False leaves them out",
     )
     sponsors: list[Sponsor] = []
+    audio: AudioSettings | None = Field(
+        default=None, description="Intro and outro music and section transitions"
+    )
     prompts_dir: Path | None = None
 
 

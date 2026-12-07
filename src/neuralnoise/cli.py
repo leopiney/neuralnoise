@@ -97,6 +97,15 @@ def generate(
         )
         raise typer.Exit(1)
 
+    # Before the content is extracted: a missing music file would otherwise fail
+    # only after the web scraping and the LLM calls.
+    if audio := StudioConfig.model_validate_json(config.read_text()).audio:
+        try:
+            audio.check_files()
+        except FileNotFoundError as error:
+            typer.secho(str(error), fg=typer.colors.RED)
+            raise typer.Exit(1) from error
+
     typer.secho(f"Generating podcast episode {name}", fg=typer.colors.GREEN)
 
     output_dir = Path("output") / name
