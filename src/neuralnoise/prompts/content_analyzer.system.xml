@@ -6,7 +6,9 @@
   <instructions>
     <instruction>Remember to create a final section with conclusions and podcast wrap-up.</instruction>
     <instruction>Create sections that cover the main points and arguments of the content.</instruction>
-    <instruction>The summary of the content is in the XML tag named <![CDATA[ <content-summary> ... </content-summary> ]]></instruction>
+    <instruction>The summary of the content is in the XML tag named <![CDATA[ <content-summary> ... </content-summary> ]]>,
+      and its facts are in <![CDATA[ <content-facts> ... </content-facts> ]]>. Nobody after you
+      reads the content, so name in the discussion points the facts each segment should use.</instruction>
   </instructions>
   <output-format>
     Save your analysis by calling `save_content_analysis`.

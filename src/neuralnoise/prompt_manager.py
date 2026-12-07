@@ -9,6 +9,7 @@ class PromptType(StrEnum):
     """The prompts of the podcast studio, named after their file."""
 
     CONTENT_CURATOR = "content_curator.system.xml"
+    MEDIA_DESCRIBER = "media_describer.system.xml"
     CONTENT_SUMMARIZER = "content_summarizer.system.xml"
     CONTENT_ANALYZER = "content_analyzer.system.xml"
     PLANNER = "planner.system.xml"

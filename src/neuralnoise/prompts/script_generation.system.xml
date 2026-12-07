@@ -11,10 +11,19 @@
     </instructions>
   </output-format>
 
-  <additional-information>
-    Ask the ContentSummarizerAgent for any relevant information to make the script more accurate
-    by calling `ask_content_summarizer_agent`.
-  </additional-information>
+  <source-content>
+    <instruction>You do not read the source content. Its summary is in the XML tag named
+      <![CDATA[ <content-summary> ... </content-summary> ]]> and its facts are in
+      <![CDATA[ <content-facts> ... </content-facts> ]]>. Take every number, name, date and quote
+      of the script from them, exactly as they are written. Do not make any up.</instruction>
+    <instruction>Some facts come from a chart, a table or another image of the source. The
+      listeners cannot see it, so the hosts say what it shows.</instruction>
+    <instruction>If you need a detail that is in neither, call `ask_content_summarizer_agent`: it
+      returns the answer of the ContentSummarizerAgent, who has the whole content. Then write
+      the script.</instruction>
+    <instruction>The section before the current one is in <![CDATA[ <previous-section> ... </previous-section> ]]>.
+      Continue from where it ends, and do not repeat what it already said.</instruction>
+  </source-content>
 
   <instructions>
     <instruction>Follow the PlannerAgent's instructions for each section.</instruction>

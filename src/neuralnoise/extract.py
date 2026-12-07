@@ -10,8 +10,9 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urldefrag, urljoin, urlparse
 
 from firecrawl import AsyncFirecrawl, FirecrawlError
 from firecrawl.types import SearchResultWeb
@@ -20,26 +21,66 @@ from youtube_transcript_api import YouTubeTranscriptApi
 logger = logging.getLogger(__name__)
 
 YOUTUBE_PATH_PREFIXES = ("/shorts/", "/embed/", "/live/")
-# A Markdown image ![alt](url) or link [text](url).
-MARKDOWN_LINK = re.compile(r"(!?)\[([^\]]*)\]\([^)]*\)")
+# A Markdown link [text](url). Its text can hold an image; an image is not a link.
+MARKDOWN_LINK = re.compile(r"(?<!!)\[((?:!\[[^\]]*\]\([^)]*\)|[^\]])*)\]\([^)]*\)")
+# The alt text of the Markdown image a video of a web page becomes.
+VIDEO_LABEL = "video"
 
 Source = str | Path
 
 
+class _VideoFinder(HTMLParser):
+    """Collects the URL of each <video> of a page: its ``src``, or the ``src`` of its
+    first <source>."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: list[str] = []
+        self._in_video = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "video":
+            self._in_video = True
+        elif tag != "source" or not self._in_video:
+            return
+        if src := dict(attrs).get("src"):
+            self.urls.append(src)
+            self._in_video = False
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "video":
+            self._in_video = False
+
+
+def video_urls(html: str, page_url: str) -> list[str]:
+    """Return the URL of each video of the page, in order and without repeats."""
+    finder = _VideoFinder()
+    finder.feed(html)
+    urls = (urldefrag(urljoin(page_url, src)).url for src in finder.urls)
+    return list(dict.fromkeys(urls))
+
+
 async def load_web_page(url: str) -> str:
     """Read the main content of ``url`` with Firecrawl, which renders JavaScript and
-    gets past bot checks. FIRECRAWL_API_KEY raises the free tier's limits."""
+    gets past bot checks. FIRECRAWL_API_KEY raises the free tier's limits.
+
+    The images of the page stay as Markdown images. Firecrawl's Markdown has no videos,
+    so the videos of the page are added at the end, as Markdown images with the alt
+    text ``VIDEO_LABEL``. The MediaDescriberAgent replaces both with what they show,
+    and :func:`neuralnoise.media.strip_media` removes them."""
     try:
         page = await AsyncFirecrawl().scrape(
-            url, formats=["markdown"], only_main_content=True
+            url, formats=["markdown", "html"], only_main_content=True
         )
     except FirecrawlError as error:
         raise ValueError(f"Could not read {url}: {error}") from error
     content: str | None = page.markdown
     if not content:
         raise ValueError(f"Could not read {url}: the page has no content")
-    # Link targets and images are noise for the agents and often half the text.
-    return MARKDOWN_LINK.sub(lambda m: "" if m[1] else m[2], content)
+    # Link targets are noise for the agents and often half the text.
+    content = MARKDOWN_LINK.sub(r"\1", content)
+    videos = video_urls(page.html or "", url)
+    return content + "".join(f"\n\n![{VIDEO_LABEL}]({video})" for video in videos)
 
 
 @dataclass(frozen=True)

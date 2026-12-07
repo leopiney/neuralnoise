@@ -40,6 +40,8 @@ ANALYSIS: dict[str, Any] = {
 }
 
 
+FACTS = ["The chart shows a 351-day lag.", "It came out in 2024."]
+
 NOTES: dict[str, Any] = {
     "title": "Episode",
     "description": "About it.",
@@ -76,6 +78,11 @@ def prompts_of(config: TrackingConfig) -> list[str]:
     return ["\n".join(call.prompt) for call in config.calls]
 
 
+def messages_of(config: TrackingConfig) -> list[str]:
+    """What each call to the model was given besides the prompt, as text."""
+    return [repr(call.messages) for call in config.calls]
+
+
 def run(
     configs: Mapping[str, ModelConfig],
     prompt_manager: PromptManager | None = None,
@@ -93,8 +100,9 @@ def post_producer() -> TrackingConfig:
 def happy_path() -> dict[str, TrackingConfig]:
     return {
         CONTENT_SUMMARIZER: scripted(
-            turn("submit_content_summary", summary="A summary."),
-            turn("answer_script_generator", answer="Alice wrote it."),
+            turn("submit_content_summary", summary="A summary.", facts=FACTS),
+            # Its answer to the script generator's question, outside the workflow.
+            "Alice wrote it.",
         ),
         CONTENT_ANALYZER: scripted(
             turn("save_content_analysis", content_analysis=ANALYSIS)
@@ -108,8 +116,16 @@ def happy_path() -> dict[str, TrackingConfig]:
             turn("wrap_up_podcast"),
         ),
         SCRIPT_GENERATOR: scripted(
-            turn("ask_content_summarizer_agent", question="Who wrote it?"),
-            turn("write_podcast_section_script", podcast_script=script(0, "Intro")),
+            # A question and the section in one turn: the question is no handoff.
+            [
+                ToolCallEvent(
+                    "ask_content_summarizer_agent",
+                    arguments=json.dumps({"question": "Who wrote it?"}),
+                ),
+                *turn(
+                    "write_podcast_section_script", podcast_script=script(0, "Intro")
+                ),
+            ],
             turn(
                 "write_podcast_section_script",
                 podcast_script=script(0, "Intro", "Shorter hi"),
@@ -133,6 +149,7 @@ def test_agents_write_the_script_through_handoffs() -> None:
     assert result.close_reason == "finished"
     state = result.state
     assert state.content_summary == "A summary."
+    assert state.content_facts == FACTS
     assert state.content_analysis == ContentAnalysis.model_validate(ANALYSIS)
     assert state.execution_plans == "0. Intro\n1. Outro"
     assert state.section_scripts == {
@@ -149,8 +166,6 @@ def test_agents_write_the_script_through_handoffs() -> None:
         CONTENT_SUMMARIZER,
         CONTENT_ANALYZER,
         PLANNER,
-        SCRIPT_GENERATOR,
-        CONTENT_SUMMARIZER,
         SCRIPT_GENERATOR,
         EDITOR,
         SCRIPT_GENERATOR,
@@ -173,7 +188,9 @@ def test_agent_prompts_show_the_shared_state() -> None:
     summarizer_prompt = prompts_of(configs[CONTENT_SUMMARIZER])[0]
     assert "<content>\nThe source content.\n</content>" in summarizer_prompt
 
-    assert "A summary." in prompts_of(configs[CONTENT_ANALYZER])[0]
+    analyzer_prompt = prompts_of(configs[CONTENT_ANALYZER])[0]
+    assert "<content-summary>\nA summary.\n</content-summary>" in analyzer_prompt
+    assert "351-day lag" in analyzer_prompt
 
     planner_prompts = prompts_of(configs[PLANNER])
     assert '"title": "T"' in planner_prompts[0]
@@ -182,20 +199,52 @@ def test_agent_prompts_show_the_shared_state() -> None:
     editor_prompts = prompts_of(configs[EDITOR])
     assert '"content": "Hi"' in editor_prompts[0]
     assert "Make it shorter." in editor_prompts[2]
+    assert all("351-day lag" in prompt for prompt in editor_prompts)
 
     writer_prompts = prompts_of(configs[SCRIPT_GENERATOR])
     assert "0. Intro" in writer_prompts[0]
     assert any("Make it shorter." in prompt for prompt in writer_prompts)
+    assert all("A summary." in prompt for prompt in writer_prompts)
+    assert all("351-day lag" in prompt for prompt in writer_prompts)
+    assert "<previous-section>\nnull\n</previous-section>" in writer_prompts[0]
+    outro_prompt = next(
+        prompt for prompt in writer_prompts if "<current-section-index>\n1\n" in prompt
+    )
+    previous = outro_prompt.rsplit("<previous-section>\n", 1)[1]
+    assert '"content": "Shorter hi"' in previous.split("</previous-section>")[0]
 
     post_producer_prompt = prompts_of(configs[POST_PRODUCER])[0]
     assert '"content": "Shorter hi"' in post_producer_prompt
     assert post_producer_prompt.index('"Intro"') < post_producer_prompt.index('"Outro"')
 
 
+def test_script_generator_gets_content_answers_within_its_turn() -> None:
+    configs = happy_path()
+    result = run(configs)
+
+    summarizer = configs[CONTENT_SUMMARIZER]
+    # The content is read twice: for the summary and for the one question.
+    assert len(summarizer.calls) == 3
+    question = summarizer.calls[-1]
+    assert "<content>\nThe source content.\n</content>" in "\n".join(question.prompt)
+    assert not question.tools
+    assert "Who wrote it?" in messages_of(summarizer)[-1]
+
+    # The answer comes back as the result of the tool, and the section written in
+    # the same turn goes to the editor.
+    writer_turn = messages_of(configs[SCRIPT_GENERATOR])[1]
+    assert "Alice wrote it." in writer_turn
+    routing = [entry["routing"] for entry in result.transcript]
+    assert "ask_content_summarizer_agent" not in repr(routing)
+    assert routing[4]["tool"] == "write_podcast_section_script"
+
+
 def test_editor_approves_after_max_feedback_rounds() -> None:
     rounds = MAX_FEEDBACK_ROUNDS + 1
     configs: dict[str, ModelConfig] = {
-        CONTENT_SUMMARIZER: scripted(turn("submit_content_summary", summary="S")),
+        CONTENT_SUMMARIZER: scripted(
+            turn("submit_content_summary", summary="S", facts=[])
+        ),
         CONTENT_ANALYZER: scripted(
             turn("save_content_analysis", content_analysis=ANALYSIS)
         ),
@@ -280,7 +329,9 @@ def test_one_config_serves_every_agent(sponsor_break: bool) -> None:
 
 def test_sponsor_agent_writes_the_sponsor_break() -> None:
     configs: dict[str, TrackingConfig] = {
-        CONTENT_SUMMARIZER: scripted(turn("submit_content_summary", summary="S")),
+        CONTENT_SUMMARIZER: scripted(
+            turn("submit_content_summary", summary="S", facts=[])
+        ),
         CONTENT_ANALYZER: scripted(
             turn("save_content_analysis", content_analysis=ANALYSIS)
         ),

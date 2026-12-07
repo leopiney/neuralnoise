@@ -4,20 +4,15 @@ from ag2 import Agent
 from ag2.config import ModelConfig
 from ag2.network import ChannelInject, ChannelStateInject, Handoff
 
-from neuralnoise.models import PodcastScript, SharedContext
+from neuralnoise.models import PodcastScript
 from neuralnoise.studio.agents.state import (
     PLANNER,
     SPONSOR,
+    previous_section,
     render,
     save,
     shared_context,
 )
-
-
-def _previous_section(context: SharedContext) -> PodcastScript | None:
-    """The last section written before the current one, which the ad segues from."""
-    earlier = [i for i in context.section_scripts if i < context.current_section_index]
-    return context.section_scripts[max(earlier)] if earlier else None
 
 
 def create_sponsor_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
@@ -31,7 +26,7 @@ def create_sponsor_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
             {
                 "execution-plan": context.execution_plans,
                 "current-section-index": str(context.current_section_index),
-                "previous-section": _previous_section(context),
+                "previous-section": previous_section(context),
             },
         )
 

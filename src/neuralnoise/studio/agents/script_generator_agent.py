@@ -5,10 +5,11 @@ from ag2.config import ModelConfig
 from ag2.network import ChannelInject, ChannelStateInject, Handoff
 
 from neuralnoise.models import PodcastScript
+from neuralnoise.studio.agents.content_summarizer_agent import ContentExpert
 from neuralnoise.studio.agents.state import (
-    CONTENT_SUMMARIZER,
     EDITOR,
     SCRIPT_GENERATOR,
+    previous_section,
     render,
     save,
     shared_context,
@@ -16,9 +17,11 @@ from neuralnoise.studio.agents.state import (
 
 
 def create_script_generator_agent(
-    system_prompt: str, config: ModelConfig
+    system_prompt: str, config: ModelConfig, content_expert: ContentExpert
 ) -> Agent[Any]:
-    """Create the agent that writes the script of one section at a time."""
+    """Create the agent that writes the script of one section at a time, from the
+    summary and the facts of the content. ``content_expert`` answers its questions
+    about what they leave out."""
 
     def prompt(state: ChannelStateInject) -> str:
         context = shared_context(state)
@@ -26,18 +29,21 @@ def create_script_generator_agent(
         return render(
             system_prompt,
             {
-                "execution-plan": context.execution_plans,
+                "content-summary": context.content_summary or "",
+                "content-facts": context.content_facts,
                 "content-analysis": context.content_analysis,
+                "execution-plan": context.execution_plans,
                 "current-section-index": str(index),
+                "previous-section": previous_section(context),
                 "current-draft": context.section_scripts.get(index),
                 "editor-feedback": context.section_feedbacks.get(index, []),
             },
         )
 
-    def ask_content_summarizer_agent(question: str) -> Handoff:
-        """Ask the ContentSummarizerAgent for any relevant information to make the
-        script more accurate."""
-        return Handoff(target=CONTENT_SUMMARIZER, reason=question)
+    async def ask_content_summarizer_agent(question: str) -> str:
+        """Ask the ContentSummarizerAgent, who has the whole source content, for a
+        detail that the summary and the facts do not have. Returns its answer."""
+        return await content_expert(question)
 
     async def write_podcast_section_script(
         podcast_script: PodcastScript,

@@ -21,6 +21,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 
 - 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) agents that hand the work off to each other
 - 🧭 A Content curator that researches a topic on the web and picks the sources for you
+- 🖼️ A Media describer that looks at the images and short videos of the articles, so the episode also covers the charts, tables and demos the text leaves out
 - 💰 Sponsor breaks: a Sponsors agent writes an ad read that segues from the conversation
 - 📝 Show notes (title, description, chapters, key takeaways and tags) from a Post producer
 - 🔀 Any LLM: the agents' models are routed through [any-llm](https://github.com/mozilla-ai/any-llm), so they can run on OpenAI, Anthropic, Gemini, Ollama and dozens of other providers
@@ -117,6 +118,23 @@ The script is saved to `output/<name>/script.json` and the show notes written by
 producer to `output/<name>/show_notes.md`. Pass `--config <file>` to use another
 configuration, for example one per show.
 
+### Images and videos
+
+A chart or a table often holds numbers the text of an article never spells out. For each web
+page, the Media describer looks at its images and short videos and replaces each one, in
+`output/<name>/content.md`, with a `<figure>` block that says what it shows; the rest of the
+team reads that as part of the content. It leaves out what is not part of the article: icons
+and banners by their size, and ads, logos and decorative pictures by what the model sees.
+
+- It describes up to 10 images and videos per page, each up to 50 MB. A video is read as six
+  frames spread over it, so the model does not hear its sound.
+- Its model must accept images. It runs on the model of the `llm` section unless
+  `agent_models` gives `MediaDescriberAgent` another one.
+- `"describe_media": false` in the configuration turns it off (`nn init --set
+  describe_media=false`).
+- It reads images and videos from the web only: the figures of a PDF and local image files are
+  left out.
+
 To change what the agents are told, `nn init --prompts` copies the default prompts to
 `prompts/` and points the configuration at them.
 
@@ -151,12 +169,20 @@ and `similarity_boost`; older models such as `eleven_multilingual_v2` also take 
 | Agent | What it does |
 | --- | --- |
 | Content curator | With `--topic`: searches the web and picks the sources of the episode |
-| Content analyzer | Summarizes the content and finds the segments worth talking about |
+| Media describer | Describes the images and videos of the web pages, and leaves out ads and logos |
+| Content summarizer | Reads the content once and writes its summary and its facts for the rest of the team |
+| Content analyzer | Finds the segments worth talking about |
 | Project manager | Plans the sections of the episode and decides when the script is done |
 | Script writer | Writes the dialogue of each section |
 | Script editor | Reviews each section and asks for changes |
 | Sponsors | When the config lists sponsors: writes a sponsor break after the introduction |
 | Post producer | Writes the show notes once the script is finished |
+
+Only the Content summarizer reads the content, images included (see
+[Images and videos](#images-and-videos)). The summary and the list of facts it writes are in
+the prompt of the analyzer, the writer and the editor, so the numbers of a chart reach the
+dialogue and the editor can check them. When the writer needs a detail they leave out, it
+asks the summarizer and gets the answer in the same turn.
 
 ### Sponsors
 
@@ -192,6 +218,8 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [ ] Add podcast generation format options: interview, narrative, etc.
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
+- [x] Use the images and videos of the articles: a Media describer turns them into text for the team.
+- [ ] Describe the figures of PDFs, and give videos to the models that take them whole (Gemini).
 - [ ] Add music and sound effects options
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)
 

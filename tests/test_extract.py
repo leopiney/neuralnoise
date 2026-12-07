@@ -82,22 +82,57 @@ def test_pdf_file_becomes_markdown() -> None:
 
 def test_web_page_is_read_with_firecrawl(monkeypatch: pytest.MonkeyPatch) -> None:
     page = SimpleNamespace(
-        markdown="# Rust 2026\n\n![logo](https://x/logo.png)A new [borrow checker](https://x/bc)."
+        markdown="# Rust 2026\n\n![logo](https://x/logo.png)A new [borrow checker](https://x/bc).",
+        html=None,
     )
     scrape = fake_firecrawl(monkeypatch, return_value=page)
 
     assert load_document("https://example.com/post") == (
-        "# Rust 2026\n\nA new borrow checker."
+        "# Rust 2026\n\n![logo](https://x/logo.png)A new borrow checker."
     )
     scrape.assert_awaited_once_with(
-        "https://example.com/post", formats=["markdown"], only_main_content=True
+        "https://example.com/post", formats=["markdown", "html"], only_main_content=True
+    )
+
+
+def test_web_page_keeps_the_image_of_a_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = SimpleNamespace(
+        markdown="[![Chart](https://x/small.png)Enlarge](https://x/large.png) and [more](https://x).",
+        html="",
+    )
+    fake_firecrawl(monkeypatch, return_value=page)
+
+    assert load_document("https://example.com/post") == (
+        "![Chart](https://x/small.png)Enlarge and more."
+    )
+
+
+def test_web_page_gets_its_videos_at_the_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    html = """
+        <video src="/media/intro.mp4#t=0.1" autoplay></video>
+        <video poster="poster.jpg">
+          <source src="https://cdn.example.com/demo.webm" type="video/webm">
+          <source src="https://cdn.example.com/demo.mp4" type="video/mp4">
+        </video>
+        <video><source src="/media/intro.mp4"></video>
+        <picture><source srcset="a.webp"><img src="a.png"></picture>
+        <audio><source src="/media/talk.mp3"></audio>
+    """
+    fake_firecrawl(
+        monkeypatch, return_value=SimpleNamespace(markdown="Text.", html=html)
+    )
+
+    assert load_document("https://example.com/blog/post") == (
+        "Text."
+        "\n\n![video](https://example.com/media/intro.mp4)"
+        "\n\n![video](https://cdn.example.com/demo.webm)"
     )
 
 
 @pytest.mark.parametrize(
     "scrape",
     [
-        {"return_value": SimpleNamespace(markdown=None)},
+        {"return_value": SimpleNamespace(markdown=None, html=None)},
         {"side_effect": FirecrawlError("blocked", 403)},
     ],
 )

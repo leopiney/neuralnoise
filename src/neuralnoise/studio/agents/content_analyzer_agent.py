@@ -17,11 +17,18 @@ from neuralnoise.studio.agents.state import (
 def create_content_analyzer_agent(
     system_prompt: str, config: ModelConfig
 ) -> Agent[Any]:
-    """Create the agent that turns the content summary into a ContentAnalysis."""
+    """Create the agent that turns the summary and the facts of the content into a
+    ContentAnalysis."""
 
     def prompt(state: ChannelStateInject) -> str:
-        summary = shared_context(state).content_summary or ""
-        return render(system_prompt, {"content-summary": summary})
+        context = shared_context(state)
+        return render(
+            system_prompt,
+            {
+                "content-summary": context.content_summary or "",
+                "content-facts": context.content_facts,
+            },
+        )
 
     async def save_content_analysis(
         content_analysis: ContentAnalysis,

@@ -69,6 +69,11 @@ class StudioConfig(BaseModel):
     show: Show
     speakers: dict[str, Speaker]
     llm: LLMSettings = LLMSettings()
+    describe_media: bool = Field(
+        default=True,
+        description="Have the MediaDescriberAgent describe the images and videos of "
+        "the web pages. Its model must accept images. False leaves them out",
+    )
     sponsors: list[Sponsor] = []
     prompts_dir: Path | None = None
 
@@ -131,6 +136,7 @@ class SharedContext(BaseModel):
     """State the agents share while writing the script."""
 
     content_summary: str | None = None
+    content_facts: list[str] = []
     content_analysis: ContentAnalysis | None = None
     execution_plans: str = ""
     current_section_index: int = 0

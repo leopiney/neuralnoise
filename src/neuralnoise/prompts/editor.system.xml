@@ -13,6 +13,9 @@
     <instruction>Encourage quick interactions and questions between speakers</instruction>
     <instruction>Make sure that speaker1 talks more than speaker2</instruction>
     <instruction>Check that emojis are not used</instruction>
+    <instruction>The facts of the source content are in the XML tag named
+      <![CDATA[ <content-facts> ... </content-facts> ]]>. Ask for a fix when a number, a name or a
+      date of the script contradicts them</instruction>
     <instruction>Content flow and engagement: make sure to not talk about the last topic in the the
       introductions. Engage the user introducing the topics slowly</instruction>
     <instruction>Ask the ScriptGeneratorAgent to generate a few more segments with reactions or

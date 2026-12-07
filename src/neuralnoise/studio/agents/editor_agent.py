@@ -26,6 +26,7 @@ def create_editor_agent(system_prompt: str, config: ModelConfig) -> Agent[Any]:
         return render(
             system_prompt,
             {
+                "content-facts": context.content_facts,
                 "current-section-index": str(index),
                 "section-script": context.section_scripts.get(index),
                 "previous-feedback": context.section_feedbacks.get(index, []),

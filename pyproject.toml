@@ -38,7 +38,9 @@ dependencies = [
     "elevenlabs>=2.81.0",
     "fast-depends>=3.0.8,<4",
     "firecrawl-py>=4.59.0",
+    "httpx>=0.29.0",
     "openai>=3.61.0",
+    "pillow>=13.0.0",
     "pydantic>=2.14.4",
     "pydub>=0.25.1",
     "pymupdf4llm>=2.2",
@@ -142,7 +144,8 @@ paths = ["src", "tests"]
 min_confidence = 60
 ignore_decorators = ["@pytest.fixture", "@app.command"]
 # ag2 calls hub listener hooks by name, and ModelConfig.create to build a model client.
-ignore_names = ["on_turn_failed", "create"]
+# HTMLParser calls its handle_* methods by name.
+ignore_names = ["on_turn_failed", "create", "handle_starttag", "handle_endtag"]
 # Pydantic schema module: most fields are read only by serialization and by the LLM
 # response_format, so vulture reports them as unused.
 exclude = ["*/models.py"]
@@ -177,6 +180,6 @@ containers = ["neuralnoise"]
 layers = [
     "cli",
     "studio | wizard",
-    "extract | tts | prompt_manager | llm",
+    "extract | media | tts | prompt_manager | llm",
     "models | utils",
 ]

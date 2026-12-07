@@ -13,7 +13,11 @@ from tabulate import tabulate
 
 from neuralnoise.extract import extract_content
 from neuralnoise.models import StudioConfig
-from neuralnoise.studio import curate_content, generate_podcast_episode
+from neuralnoise.studio import (
+    curate_content,
+    describe_media,
+    generate_podcast_episode,
+)
 from neuralnoise.tts import list_voices
 from neuralnoise.utils import package_root
 from neuralnoise.wizard import (
@@ -42,7 +46,8 @@ logging.basicConfig(
 
 def _gather_content(inputs: list[str] | None, topic: str | None, config: Path) -> str:
     """Extract the content of ``inputs`` and of the sources the Content curator
-    finds about ``topic``."""
+    finds about ``topic``, with their images and videos described by the Media
+    describer."""
     parts = []
     if inputs:
         typer.secho(f"Extracting content from inputs {inputs}", fg=typer.colors.YELLOW)
@@ -50,7 +55,7 @@ def _gather_content(inputs: list[str] | None, topic: str | None, config: Path) -
     if topic:
         typer.secho(f"Curating content about {topic!r}", fg=typer.colors.YELLOW)
         parts.append(curate_content(topic, config))
-    return "\n\n".join(parts)
+    return describe_media("\n\n".join(parts), config)
 
 
 @app.command()

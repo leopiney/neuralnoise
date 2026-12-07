@@ -1,7 +1,14 @@
 """AgentsManager: runs the podcast-writing agents in an ag2 workflow channel.
 
-The agents route the conversation themselves: every tool returns a ``Handoff`` to the
-next agent (or ``Finish`` to end, which only the PostProducerAgent does). A turn that ends without a handoff goes to the
+The ContentSummarizerAgent reads the source content once and saves its summary and
+its facts in the shared state; the other agents work from the shared state, which
+their prompts show (see ``state``), and never read the content.
+
+The agents route the conversation themselves: a tool that ends an agent's part
+returns a ``Handoff`` to the next agent (or ``Finish`` to end, which only the
+PostProducerAgent does). The first handoff of a turn decides who speaks next, so a
+tool that only fetches something, like the ScriptGeneratorAgent's question about the
+content, returns its result instead. A turn that ends without a handoff goes to the
 PlannerAgent, which coordinates the run; the planner's own messages without a handoff
 are instructions for the ScriptGeneratorAgent. (ag2 never routes a turn back to the
 agent that just spoke: the hub does not deliver an envelope to its own sender.)
@@ -35,6 +42,7 @@ from neuralnoise.studio.agents.content_analyzer_agent import (
     create_content_analyzer_agent,
 )
 from neuralnoise.studio.agents.content_summarizer_agent import (
+    create_content_expert,
     create_content_summarizer_agent,
 )
 from neuralnoise.studio.agents.editor_agent import create_editor_agent
@@ -120,12 +128,13 @@ class AgentsManager:
 
     def create_agents(self, content: str) -> list[Agent[Any]]:
         prompt = self.prompt_manager.get_prompt
+        summarizer = (
+            prompt(PromptType.CONTENT_SUMMARIZER),
+            content,
+            self._config_for(CONTENT_SUMMARIZER),
+        )
         agents = [
-            create_content_summarizer_agent(
-                prompt(PromptType.CONTENT_SUMMARIZER),
-                content,
-                self._config_for(CONTENT_SUMMARIZER),
-            ),
+            create_content_summarizer_agent(*summarizer),
             create_content_analyzer_agent(
                 prompt(PromptType.CONTENT_ANALYZER), self._config_for(CONTENT_ANALYZER)
             ),
@@ -135,7 +144,9 @@ class AgentsManager:
                 sponsor_break=self.sponsor_break,
             ),
             create_script_generator_agent(
-                prompt(PromptType.SCRIPT_GENERATOR), self._config_for(SCRIPT_GENERATOR)
+                prompt(PromptType.SCRIPT_GENERATOR),
+                self._config_for(SCRIPT_GENERATOR),
+                create_content_expert(*summarizer),
             ),
             create_editor_agent(prompt(PromptType.EDITOR), self._config_for(EDITOR)),
             create_post_producer_agent(

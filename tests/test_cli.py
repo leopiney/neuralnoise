@@ -105,6 +105,9 @@ def test_generate_extracts_then_reuses_content(
         calls.append((name, content, config, only_script))
 
     monkeypatch.setattr(cli, "extract_content", lambda inputs: f"from {inputs}")
+    monkeypatch.setattr(
+        cli, "describe_media", lambda content, config: f"{content}, with {config}"
+    )
     monkeypatch.setattr(cli, "generate_podcast_episode", fake_generate)
 
     first = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
@@ -114,12 +117,11 @@ def test_generate_extracts_then_reuses_content(
     )
     assert second.exit_code == 0, second.output
 
-    assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == (
-        "from ['a.txt']"
-    )
+    content = "from ['a.txt'], with neuralnoise.json"
+    assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == content
     assert calls == [
-        ("ep", "from ['a.txt']", Path("neuralnoise.json"), False),
-        ("ep", "from ['a.txt']", Path("neuralnoise.json"), True),
+        ("ep", content, Path("neuralnoise.json"), False),
+        ("ep", content, Path("neuralnoise.json"), True),
     ]
 
 

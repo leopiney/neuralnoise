@@ -20,9 +20,19 @@ from neuralnoise.prompt_manager import PromptType
 from neuralnoise.studio import generate as generate_module
 from neuralnoise.studio import studio as studio_module
 from neuralnoise.studio.agents.agents_manager import WorkflowResult
-from neuralnoise.studio.agents.state import AGENT_NAMES, CONTENT_CURATOR, EDITOR
+from neuralnoise.studio.agents.state import (
+    AGENT_NAMES,
+    CONTENT_CURATOR,
+    EDITOR,
+    MEDIA_DESCRIBER,
+)
 from neuralnoise.studio.generate import generate_podcast_episode
-from neuralnoise.studio.studio import PodcastStudio, curate_content, model_configs
+from neuralnoise.studio.studio import (
+    PodcastStudio,
+    curate_content,
+    describe_media,
+    model_configs,
+)
 
 NOTES = ShowNotes(
     title="Episode",
@@ -111,6 +121,41 @@ def test_curate_content_runs_the_curator(
     assert topic == "Rust"
     assert model == "gemini:gemini-3.8-flash"
     assert "Test Show" in system_prompt
+
+
+class FakeDescriber:
+    seen: ClassVar[list[tuple[str, str, str]]] = []
+
+    def __init__(self, system_prompt: str, config: AnyLLMConfig) -> None:
+        self.system_prompt = system_prompt
+        self.model = config.model
+
+    async def describe(self, content: str) -> str:
+        self.seen.append((self.system_prompt, content, self.model))
+        return content.replace("![a](https://x/a.png)", "<figure>A chart.</figure>")
+
+
+def test_describe_media_uses_the_describer(
+    studio_config: StudioConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(studio_module, "MediaDescriber", FakeDescriber)
+    studio_config.llm.agent_models = {MEDIA_DESCRIBER: "gemini:gemini-3.8-flash"}
+
+    content = describe_media("Text ![a](https://x/a.png)", studio_config)
+
+    assert content == "Text <figure>A chart.</figure>"
+    system_prompt, _, model = FakeDescriber.seen[-1]
+    assert model == "gemini:gemini-3.8-flash"
+    assert "the eyes of a podcast team" in system_prompt
+
+
+def test_describe_media_turned_off_removes_the_media(
+    studio_config: StudioConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(studio_module, "MediaDescriber", None)
+    studio_config.describe_media = False
+
+    assert describe_media("Text ![a](https://x/a.png).", studio_config) == "Text ."
 
 
 def test_model_configs_override_the_model_per_agent() -> None:

@@ -9,11 +9,17 @@ from pydub.effects import normalize
 from tqdm.auto import tqdm
 
 from neuralnoise.llm import AnyLLMConfig
+from neuralnoise.media import strip_media
 from neuralnoise.models import LLMSettings, StudioConfig
 from neuralnoise.prompt_manager import PromptManager, PromptType
 from neuralnoise.studio.agents.agents_manager import AgentsManager
 from neuralnoise.studio.agents.content_curator_agent import ContentCurator
-from neuralnoise.studio.agents.state import AGENT_NAMES, CONTENT_CURATOR
+from neuralnoise.studio.agents.media_describer_agent import MediaDescriber
+from neuralnoise.studio.agents.state import (
+    AGENT_NAMES,
+    CONTENT_CURATOR,
+    MEDIA_DESCRIBER,
+)
 from neuralnoise.tts import generate_audio_segment
 
 
@@ -59,6 +65,20 @@ def curate_content(topic: str, config: StudioConfig | str | Path) -> str:
     prompt = create_prompt_manager(studio_config).get_prompt(PromptType.CONTENT_CURATOR)
     curator = ContentCurator(prompt, model_configs(studio_config.llm)[CONTENT_CURATOR])
     return asyncio.run(curator.curate(topic))
+
+
+def describe_media(content: str, config: StudioConfig | str | Path) -> str:
+    """Replace the images and videos that ``content`` references with what the
+    MediaDescriberAgent sees in them, so the agents that write the script can use it.
+    A configuration with ``describe_media`` off removes them instead."""
+    studio_config = load_config(config)
+    if not studio_config.describe_media:
+        return strip_media(content)
+    prompt = create_prompt_manager(studio_config).get_prompt(PromptType.MEDIA_DESCRIBER)
+    describer = MediaDescriber(
+        prompt, model_configs(studio_config.llm)[MEDIA_DESCRIBER]
+    )
+    return asyncio.run(describer.describe(content))
 
 
 class PodcastStudio:
