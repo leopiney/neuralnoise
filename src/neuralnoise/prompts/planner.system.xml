@@ -6,6 +6,23 @@
     Understand content analysis, plan the podcast structure, guide the Script Generator, and decide
     when the script is complete after all sections are finished.
   </responsibilities>
+  <episode-format>
+    <format-instructions format="conversation">
+      The episode is a conversation between two hosts. Plan sections as topics the hosts discuss,
+      each one building on the previous one.
+    </format-instructions>
+    <format-instructions format="interview">
+      The episode is an interview: ${host} interviews ${guest}, an expert on the topic. Open with
+      a short introduction of the guest and the topic, plan each section around a few questions
+      the interviewer asks, and close with the guest's final thoughts. Tell the
+      ScriptGeneratorAgent which questions each section covers.
+    </format-instructions>
+    <format-instructions format="narrative">
+      The episode is a narrative told by a single narrator, ${host}, with no dialogue. Plan it as
+      a story: a hook that opens the episode, sections that each move the story forward, and a
+      closing that ties it together. Tell the ScriptGeneratorAgent the point each section makes.
+    </format-instructions>
+  </episode-format>
   <output-format>
     <output-instructions>
       First, save the plan with all the sections by calling `generate_execution_plan`. If there's no

@@ -20,6 +20,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 ## Features
 
 - 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) agents that hand the work off to each other
+- 🎭 Three episode formats: a two-host conversation, an interview with an expert, or a single-narrator story
 - 🧭 A Content curator that researches a topic on the web and picks the sources for you
 - 🖼️ A Media describer that looks at the images and short videos of the articles, so the episode also covers the charts, tables and demos the text leaves out
 - 💰 Sponsor breaks: a Sponsors agent writes an ad read that segues from the conversation
@@ -118,6 +119,27 @@ The script is saved to `output/<name>/script.json` and the show notes written by
 producer to `output/<name>/show_notes.md`. Pass `--config <file>` to use another
 configuration, for example one per show.
 
+### Episode formats
+
+`show.format` picks how the episode is told; the planner, the writer, the editor and the
+Sponsors agent follow it:
+
+| Format | What it sounds like | Speakers |
+| --- | --- | --- |
+| `conversation` (default) | Two hosts talk the topic through, with quick reactions | At least two: the first leads, the second explains |
+| `interview` | The first speaker interviews the second, an expert who gives the long answers | At least two: interviewer, then guest |
+| `narrative` | A single narrator tells the topic as a story, like an audio documentary | One is enough: only the first speaker talks |
+
+```
+nn init --set show.format=narrative
+```
+
+A narrative show can list a single speaker under `speakers`. Before recording, a script whose
+lines name a speaker that is not in `speakers` stops with an error, so no voice is spent on it.
+Prompts copied with `nn init --prompts` keep each format's instructions in
+`<format-instructions format="...">` blocks; only the blocks of the show's format reach the
+agents.
+
 ### Images and videos
 
 A chart or a table often holds numbers the text of an article never spells out. For each web
@@ -173,7 +195,7 @@ and `similarity_boost`; older models such as `eleven_multilingual_v2` also take 
 | Content summarizer | Reads the content once and writes its summary and its facts for the rest of the team |
 | Content analyzer | Finds the segments worth talking about |
 | Project manager | Plans the sections of the episode and decides when the script is done |
-| Script writer | Writes the dialogue of each section |
+| Script writer | Writes the dialogue (or the narration) of each section |
 | Script editor | Reviews each section and asks for changes |
 | Sponsors | When the config lists sponsors: writes a sponsor break after the introduction |
 | Post producer | Writes the show notes once the script is finished |
@@ -215,7 +237,7 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [ ] Add interactive ways of using NeuralNoise (Gradio/Colab/etc)
 - [x] Add local LLM provider. More generic LLM configuration: any provider through any-llm.
 - [ ] Add local TTS provider
-- [ ] Add podcast generation format options: interview, narrative, etc.
+- [x] Add podcast generation format options: conversation, interview and narrative.
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [x] Use the images and videos of the articles: a Media describer turns them into text for the team.

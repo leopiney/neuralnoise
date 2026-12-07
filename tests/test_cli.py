@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -181,7 +182,7 @@ def test_init_asks_the_questions_and_the_keys(
 ) -> None:
     monkeypatch.setattr(cli, "_in_terminal", lambda: True)
     # The model is answered with --set; Enter takes a question's default.
-    answers = ["Tech Tonic", "", "Spanish", "Ana", "", "", "", "", ""]
+    answers = ["Tech Tonic", "", "Spanish", "interview", "Ana", "", "", "", "", ""]
     keys = ["sk-ant-test", ""]
     result = runner.invoke(
         cli.app,
@@ -193,6 +194,7 @@ def test_init_asks_the_questions_and_the_keys(
     config = load(in_tmp_dir / "shows" / "tech.json")
     assert (config.show.name, config.show.language) == ("Tech Tonic", "Spanish")
     assert config.llm.model == "anthropic:claude-x"
+    assert config.show.format == "interview"
     assert config.speakers["speaker1"].name == "Ana"
     assert config.speakers["speaker2"].name == "Emily"
     assert (in_tmp_dir / ".env").read_text() == "ANTHROPIC_API_KEY=sk-ant-test\n"
@@ -264,3 +266,18 @@ def test_voices_lists_the_account_voices(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "Alice" in found.output
     assert "No voices found." in runner.invoke(cli.app, ["voices"]).output
     assert searches == ["ali", None]
+
+
+def test_init_sets_the_episode_format(in_tmp_dir: Path) -> None:
+    result = runner.invoke(cli.app, ["init", "--set", "show.format=narrative"])
+
+    assert result.exit_code == 0, result.output
+    assert load(in_tmp_dir / "neuralnoise.json").show.format == "narrative"
+    saved = json.loads((in_tmp_dir / "neuralnoise.json").read_text())
+    assert saved["show"]["format"] == "narrative"
+
+
+def test_init_rejects_an_unknown_format(in_tmp_dir: Path) -> None:
+    result = runner.invoke(cli.app, ["init", "--set", "show.format=debate"])
+    assert result.exit_code == 1
+    assert "Invalid configuration" in result.output

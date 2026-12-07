@@ -1,10 +1,12 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 DEFAULT_LLM_MODEL = "openai:gpt-6.1-terra"
 DEFAULT_VOICE_MODEL = "eleven_v4"
+
+EpisodeFormat = Literal["conversation", "interview", "narrative"]
 
 
 class VoiceSettings(BaseModel):
@@ -42,6 +44,12 @@ class Show(BaseModel):
     name: str
     about: str
     language: str
+    format: EpisodeFormat = Field(
+        default="conversation",
+        description="conversation: two hosts talk the topic through; interview: the "
+        "first speaker interviews the second, an expert; narrative: a single "
+        "narrator tells it",
+    )
 
     min_segments: int = 4
     max_segments: int = 10
@@ -77,6 +85,16 @@ class StudioConfig(BaseModel):
     sponsors: list[Sponsor] = []
     prompts_dir: Path | None = None
 
+    @model_validator(mode="after")
+    def _enough_speakers(self) -> "StudioConfig":
+        needed = 1 if self.show.format == "narrative" else 2
+        if len(self.speakers) < needed:
+            raise ValueError(
+                f"A {self.show.format} show needs at least {needed} speaker(s), "
+                f"got {len(self.speakers)}"
+            )
+        return self
+
 
 class ContentSegment(BaseModel):
     topic: str
@@ -96,7 +114,7 @@ class ContentAnalysis(BaseModel):
 
 class ScriptSegment(BaseModel):
     id: int
-    speaker: Literal["speaker1", "speaker2"]
+    speaker: str = Field(..., description="Key of the speaker in `speakers`")
     content: str
     type: Literal["narrative", "reaction", "question"]
     blank_duration: float | None = Field(
