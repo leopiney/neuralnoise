@@ -121,19 +121,23 @@ configuration, for example one per show.
 ### Images and videos
 
 A chart or a table often holds numbers the text of an article never spells out. For each web
-page, the Media describer looks at its images and short videos and replaces each one, in
-`output/<name>/content.md`, with a `<figure>` block that says what it shows; the rest of the
-team reads that as part of the content. It leaves out what is not part of the article: icons
-and banners by their size, and ads, logos and decorative pictures by what the model sees.
+page and PDF, the Media describer looks at its images and short videos (for a PDF, its figures:
+embedded images and drawn charts) and replaces each one, in `output/<name>/content.md`, with a
+`<figure>` block that says what it shows; the rest of the team reads that as part of the
+content. It leaves out what is not part of the article: icons and banners by their size, and
+ads, logos and decorative pictures by what the model sees.
 
-- It describes up to 10 images and videos per page, each up to 50 MB. A video is read as six
-  frames spread over it, so the model does not hear its sound.
+- It describes up to 10 images and videos per page or PDF, each up to 50 MB. A video is read as
+  six frames spread over it, so the model does not hear its sound.
 - Its model must accept images. It runs on the model of the `llm` section unless
   `agent_models` gives `MediaDescriberAgent` another one.
 - `"describe_media": false` in the configuration turns it off (`nn init --set
   describe_media=false`).
-- It reads images and videos from the web only: the figures of a PDF and local image files are
-  left out.
+- The figures of a PDF are rendered from the file at 150 DPI and reach the model without
+  temporary files or downloads. Each one is placed with the text of its page, often after it,
+  and one under 120 pixels on a side is left out.
+- Images and videos are read from the web and from PDFs: local image and video files are left
+  out.
 
 To change what the agents are told, `nn init --prompts` copies the default prompts to
 `prompts/` and points the configuration at them.
@@ -219,7 +223,8 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [x] Use the images and videos of the articles: a Media describer turns them into text for the team.
-- [ ] Describe the figures of PDFs, and give videos to the models that take them whole (Gemini).
+- [x] Describe the figures of PDFs.
+- [ ] Give videos to the models that take them whole (Gemini).
 - [ ] Add music and sound effects options
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)
 

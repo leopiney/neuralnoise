@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import subprocess
 from functools import partial
@@ -14,6 +15,8 @@ from neuralnoise.media import (
     MAX_SIDE,
     fetch_media,
     image_frames,
+    media_name,
+    strip_embedded_media,
     strip_media,
     video_frames,
 )
@@ -50,6 +53,16 @@ def fake_web(
 def test_strip_media_removes_images_and_the_gaps_they_leave() -> None:
     content = 'Before.\n\n![a chart](https://x/chart.png "Title")\n\nAfter ![](https://x/i.png)it.'
     assert strip_media(content) == "Before.\n\nAfter it."
+
+
+def test_strip_embedded_media_keeps_web_images() -> None:
+    content = "A ![](data:image/png;base64,AAAA) B ![c](https://x/c.png)"
+    assert strip_embedded_media(content) == "A  B ![c](https://x/c.png)"
+
+
+def test_media_name_hides_data_urls() -> None:
+    assert media_name("data:image/png;base64,AAAA") == "an embedded image"
+    assert media_name("https://x/c.png") == "https://x/c.png"
 
 
 def test_image_becomes_one_jpeg_on_a_white_background() -> None:
@@ -116,6 +129,18 @@ def test_fetch_media_downloads_an_image(monkeypatch: pytest.MonkeyPatch) -> None
     (frame,) = asyncio.run(fetch_media("https://x/chart.png"))
 
     assert decoded(frame).size == (400, 300)
+
+
+def test_fetch_media_decodes_a_data_url_without_the_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested = fake_web(monkeypatch, {})
+    chart = base64.b64encode(encoded(Image.new("RGB", (400, 300)))).decode()
+
+    (frame,) = asyncio.run(fetch_media(f"data:image/png;base64,{chart}\n"))
+
+    assert decoded(frame).size == (400, 300)
+    assert requested == []
 
 
 @pytest.mark.parametrize(

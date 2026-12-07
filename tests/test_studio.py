@@ -5,6 +5,7 @@ from typing import Any, ClassVar
 import pytest
 from pydub import AudioSegment
 
+from neuralnoise.extract import extract_content
 from neuralnoise.llm import AnyLLMConfig
 from neuralnoise.models import (
     DEFAULT_LLM_MODEL,
@@ -158,6 +159,20 @@ def test_describe_media_turned_off_removes_the_media(
     assert describe_media("Text ![a](https://x/a.png).", studio_config) == "Text ."
 
 
+def test_describe_media_turned_off_removes_pdf_figures(
+    studio_config: StudioConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(studio_module, "MediaDescriber", None)
+    studio_config.describe_media = False
+    content = extract_content(Path(__file__).parent / "fixtures" / "figure.pdf")
+
+    stripped = describe_media(content, studio_config)
+
+    assert "Figure 1: Revenue per quarter." in stripped
+    assert "![" not in stripped
+    assert "data:" not in stripped
+
+
 def test_model_configs_override_the_model_per_agent() -> None:
     settings = LLMSettings(
         model="openai:gpt-6-luna", agent_models={EDITOR: "openai:gpt-6.2-sol"}
@@ -187,6 +202,15 @@ def test_generate_script_runs_the_agents(studio: PodcastStudio) -> None:
     content, message = manager.calls[0]
     assert content == "Some content"
     assert "Test Show" in message
+
+
+def test_generate_script_drops_embedded_images(studio: PodcastStudio) -> None:
+    studio.generate_script("A ![](data:image/png;base64,AAAA) B ![c](https://x/c.png)")
+
+    manager = studio.agents_manager
+    assert isinstance(manager, FakeAgentsManager)
+    content, _ = manager.calls[0]
+    assert content == "A  B ![c](https://x/c.png)"
 
 
 def test_generate_script_fails_without_sections(
