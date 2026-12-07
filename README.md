@@ -25,7 +25,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 - 💰 Sponsor breaks: a Sponsors agent writes an ad read that segues from the conversation
 - 📝 Show notes (title, description, chapters, key takeaways and tags) from a Post producer
 - 🔀 Any LLM: the agents' models are routed through [any-llm](https://github.com/mozilla-ai/any-llm), so they can run on OpenAI, Anthropic, Gemini, Ollama and dozens of other providers
-- 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api)
+- 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api), or offline and free with [Piper](https://github.com/OHF-Voice/piper1-gpl)
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
 
@@ -49,7 +49,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 
 ## Objective
 
-The main objective of NeuralNoise is to create a Python package that simplifies the process of generating AI podcasts. It uses any LLM (through any-llm) for content analysis and script generation, and ElevenLabs for high-quality text-to-speech conversion.
+The main objective of NeuralNoise is to create a Python package that simplifies the process of generating AI podcasts. It uses any LLM (through any-llm) for content analysis and script generation, and ElevenLabs (or Piper, locally) for text-to-speech conversion.
 
 ## Installation
 
@@ -77,7 +77,7 @@ NeuralNoise needs Python 3.11 to 3.13 and [FFmpeg](https://ffmpeg.org/) (used to
 
    It asks about the show, the hosts, their ElevenLabs voices and the LLM, writes
    `neuralnoise.json`, and asks for the API keys it needs (typed hidden, saved to `.env`):
-   `ELEVENLABS_API_KEY` and the key of your LLM's provider (`OPENAI_API_KEY` for the
+   `ELEVENLABS_API_KEY` (unless no host uses ElevenLabs) and the key of your LLM's provider (`OPENAI_API_KEY` for the
    default model). any-llm reads each provider's key from its usual environment variable;
    see [its provider list](https://mozilla-ai.github.io/any-llm/providers/).
 
@@ -164,6 +164,43 @@ default) or `eleven_v4_turbo` for faster, cheaper audio. `voice_settings` takes 
 and `similarity_boost`; older models such as `eleven_multilingual_v2` also take `style` and
 `use_speaker_boost`.
 
+### Local voices with Piper
+
+To make episodes without an ElevenLabs account, give the speakers the `piper` provider.
+[Piper](https://github.com/OHF-Voice/piper1-gpl) speaks on your machine, offline and for
+free. It is an optional extra (it installs onnxruntime, and Piper itself is GPL-3.0):
+
+```
+pip install "neuralnoise[piper]"
+python -m piper_tts.download_voices en_US-lessac-medium en_US-amy-medium
+```
+
+That downloads each voice's `.onnx` model and its `.onnx.json` config into the current
+folder; [the voice samples](https://rhasspy.github.io/piper-samples/) help you pick. Then
+point each speaker at a model:
+
+```json
+"settings": {
+  "provider": "piper",
+  "model_path": "en_US-lessac-medium.onnx",
+  "length_scale": 1.0
+}
+```
+
+`speaker_id` picks the speaker of a multi-speaker voice, and `length_scale` sets the pace
+(below 1 speaks faster). From `nn init`:
+
+```
+nn init --set speakers.speaker1.settings.provider=piper \
+  --set speakers.speaker1.settings.model_path=en_US-lessac-medium.onnx \
+  --set speakers.speaker2.settings.provider=piper \
+  --set speakers.speaker2.settings.model_path=en_US-amy-medium.onnx
+```
+
+`nn init` does not ask for the ElevenLabs voice of a Piper host, nor for
+`ELEVENLABS_API_KEY` when no host uses ElevenLabs. The hosts can also mix providers.
+Without the extra installed, a Piper host fails with the `pip install` command to run.
+
 ## The AI team
 
 | Agent | What it does |
@@ -214,7 +251,7 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [x] Better PDF and articles content extraction.
 - [ ] Add interactive ways of using NeuralNoise (Gradio/Colab/etc)
 - [x] Add local LLM provider. More generic LLM configuration: any provider through any-llm.
-- [ ] Add local TTS provider
+- [x] Add local TTS provider: offline voices with Piper.
 - [ ] Add podcast generation format options: interview, narrative, etc.
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.

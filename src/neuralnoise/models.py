@@ -1,7 +1,7 @@
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Discriminator, Field, Tag
 
 DEFAULT_LLM_MODEL = "openai:gpt-6.1-terra"
 DEFAULT_VOICE_MODEL = "eleven_v4"
@@ -17,18 +17,48 @@ class VoiceSettings(BaseModel):
     use_speaker_boost: bool | None = None
 
 
-class SpeakerSettings(BaseModel):
-    """An ElevenLabs voice."""
+class ElevenLabsSpeakerSettings(BaseModel):
+    """An ElevenLabs voice. The API key is read from ``ELEVENLABS_API_KEY``."""
 
-    voice_id: str
-
-    # The only provider; kept so a configuration for another one fails to load.
     provider: Literal["elevenlabs"] = "elevenlabs"
+    voice_id: str
     voice_model: str = Field(
         default=DEFAULT_VOICE_MODEL,
         description="ElevenLabs model ID: eleven_v4, eleven_v4_turbo, eleven_v3...",
     )
     voice_settings: VoiceSettings | None = None
+
+
+class PiperSpeakerSettings(BaseModel):
+    """A Piper voice, spoken offline on this machine. Needs ``neuralnoise[piper]``."""
+
+    provider: Literal["piper"]
+    model_path: Path = Field(
+        ...,
+        description="The voice's .onnx file, with its .onnx.json config beside it. "
+        "`python -m piper_tts.download_voices en_US-lessac-medium` downloads one",
+    )
+    speaker_id: int | None = Field(
+        default=None, description="Speaker of a multi-speaker voice"
+    )
+    length_scale: float | None = Field(
+        default=None, gt=0.0, description="Pace: below 1 speaks faster, above 1 slower"
+    )
+
+
+def _provider(settings: Any) -> Any:
+    # Configurations from before there were other providers leave it out.
+    if isinstance(settings, dict):
+        return settings.get("provider", "elevenlabs")
+    return getattr(settings, "provider", None)
+
+
+SpeakerSettings = Annotated[
+    Annotated[ElevenLabsSpeakerSettings, Tag("elevenlabs")]
+    | Annotated[PiperSpeakerSettings, Tag("piper")],
+    Discriminator(_provider),
+]
+"""The voice of a speaker, by ``provider``. An unknown provider fails to load."""
 
 
 class Speaker(BaseModel):

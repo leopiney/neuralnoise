@@ -45,6 +45,21 @@ QUESTIONS = (
 )
 
 
+def questions(answers: Mapping[str, str]) -> list[Question]:
+    """The questions ``answers`` leaves open. A speaker set to a provider other than
+    ElevenLabs is not asked for an ElevenLabs voice."""
+    return [
+        question
+        for question in QUESTIONS
+        if question.key not in answers
+        and not (
+            question.key.endswith(".settings.voice_id")
+            and answers.get(question.key.replace("voice_id", "provider"), "elevenlabs")
+            != "elevenlabs"
+        )
+    ]
+
+
 def default_config() -> dict[str, Any]:
     """The configuration ``nn init`` starts from."""
     config: dict[str, Any] = json.loads(
@@ -106,7 +121,8 @@ def missing_api_keys(config: StudioConfig) -> list[tuple[str, ...]]:
     """The API keys ``config`` needs that are not in the environment, each as the
     names it can go by."""
     needed = [api_key_names(model) for model in models(config)]
-    needed.append((ELEVENLABS_API_KEY,))
+    if any(s.settings.provider == "elevenlabs" for s in config.speakers.values()):
+        needed.append((ELEVENLABS_API_KEY,))
     return [
         names
         for names in dict.fromkeys(needed)

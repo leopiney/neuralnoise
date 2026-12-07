@@ -4,8 +4,10 @@ import pytest
 
 from neuralnoise.wizard import (
     ELEVENLABS_API_KEY,
+    QUESTIONS,
     build_config,
     missing_api_keys,
+    questions,
     save_api_key,
 )
 
@@ -48,3 +50,29 @@ def test_save_api_key_appends_to_env_file(
         "FIRECRAWL_API_KEY=fc\nOPENAI_API_KEY=sk-1\nELEVENLABS_API_KEY=el-1\n"
     )
     assert missing_api_keys(build_config({})) == []
+
+
+PIPER_HOST = {
+    "speakers.speaker1.settings.provider": "piper",
+    "speakers.speaker1.settings.model_path": "en.onnx",
+}
+
+
+def test_no_elevenlabs_key_when_no_speaker_uses_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-1")
+    one_piper_host = build_config(PIPER_HOST)
+    assert missing_api_keys(one_piper_host) == [(ELEVENLABS_API_KEY,)]
+
+    both_piper_hosts = build_config(
+        {**PIPER_HOST, **{k.replace("1", "2"): v for k, v in PIPER_HOST.items()}}
+    )
+    assert missing_api_keys(both_piper_hosts) == []
+
+
+def test_questions_skip_the_voice_id_of_other_providers() -> None:
+    assert questions({}) == list(QUESTIONS)
+    asked = [question.key for question in questions(PIPER_HOST)]
+    assert "speakers.speaker1.settings.voice_id" not in asked
+    assert "speakers.speaker2.settings.voice_id" in asked

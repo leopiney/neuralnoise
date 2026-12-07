@@ -138,7 +138,8 @@ class PodcastStudio:
             speaker = self.config.speakers[segment["speaker"]]
             text = segment["content"].replace("¡", "").replace("¿", "")
             content_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
-            segment_path = temp_dir / f"{section_id}_{segment['id']}_{content_hash}.mp3"
+            # The TTS provider adds the suffix of its audio format.
+            segment_path = temp_dir / f"{section_id}_{segment['id']}_{content_hash}"
             podcast += generate_audio_segment(text, speaker, output_path=segment_path)
             if blank_duration := segment.get("blank_duration"):
                 podcast += AudioSegment.silent(duration=blank_duration * 1000)

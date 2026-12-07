@@ -54,6 +54,11 @@ dependencies = [
 [project.scripts]
 nn = "neuralnoise.cli:app"
 
+[project.optional-dependencies]
+piper = [
+    "piper-tts>=1.9.0",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

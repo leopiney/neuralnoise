@@ -28,6 +28,7 @@ from neuralnoise.wizard import (
     get_value,
     missing_api_keys,
     parse_assignments,
+    questions,
     save_api_key,
 )
 
@@ -200,8 +201,7 @@ def _ask(answers: dict[str, str]) -> dict[str, str]:
         question.key: typer.prompt(
             question.text, default=str(get_value(defaults, question.key))
         )
-        for question in QUESTIONS
-        if question.key not in answers
+        for question in questions(answers)
     }
     return {**asked, **answers}
 
