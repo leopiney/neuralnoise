@@ -50,11 +50,17 @@ def model_configs(settings: LLMSettings) -> dict[str, AnyLLMConfig]:
 
 
 def create_prompt_manager(config: StudioConfig) -> PromptManager:
-    """Load the prompts with the show, speakers and sponsors of ``config``."""
+    """Load the prompts with the show, format, speakers and sponsors of ``config``.
+    ``host`` is the first speaker and ``guest`` the second, or the host again in a
+    show with a single speaker."""
     show, dump = config.show, config.model_dump(mode="json")
+    host, guest = [*config.speakers, *config.speakers][:2]
     return PromptManager(
         config.prompts_dir,
         language=show.language,
+        format=show.format,
+        host=host,
+        guest=guest,
         min_segments=show.min_segments,
         max_segments=show.max_segments,
         show=json.dumps(dump["show"], indent=2),
@@ -132,10 +138,10 @@ class PodcastStudio:
 
     def record_sections(self, script: dict[str, Any]) -> list[AudioSegment]:
         """Voice the script with TTS: one recording per section, in order, so the
-        chapters of the episode can start where their section does."""
-        temp_dir = self.work_dir / "segments"
-        temp_dir.mkdir(exist_ok=True)
+        chapters of the episode can start where their section does.
 
+        Raises ``ValueError``, before any TTS call, when a segment's speaker is not
+        in the configuration."""
         sections = script["sections"]
         section_ids = sorted(sections, key=int)
         segments = [
@@ -143,6 +149,15 @@ class PodcastStudio:
             for section_id in section_ids
             for segment in sections[section_id].get("segments", [])
         ]
+        if unknown := {s["speaker"] for _, s in segments} - set(self.config.speakers):
+            raise ValueError(
+                f"The script has lines for speakers {sorted(unknown)}, which are not "
+                f"in the configuration's speakers {list(self.config.speakers)}. Add "
+                "them, or fix or delete the episode's script.json."
+            )
+
+        temp_dir = self.work_dir / "segments"
+        temp_dir.mkdir(exist_ok=True)
 
         recordings = {section_id: AudioSegment.empty() for section_id in section_ids}
         for section_id, segment in tqdm(segments, desc="Generating audio segments"):

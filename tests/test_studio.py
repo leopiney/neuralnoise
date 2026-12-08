@@ -30,10 +30,12 @@ from neuralnoise.studio.agents.state import (
 from neuralnoise.studio.generate import generate_podcast_episode
 from neuralnoise.studio.studio import (
     PodcastStudio,
+    create_prompt_manager,
     curate_content,
     describe_media,
     model_configs,
 )
+from neuralnoise.utils import package_root
 
 NOTES = ShowNotes(
     title="Episode",
@@ -289,6 +291,106 @@ def test_generate_episode_exports_audio_from_cached_script(
 
     assert podcast is not None
     assert (output_dir / "output.wav").exists()
+
+
+FORMAT_PROMPTS = (PromptType.PLANNER, PromptType.SCRIPT_GENERATOR, PromptType.EDITOR)
+
+
+def format_prompts(config: StudioConfig, format: str) -> dict[PromptType, str]:
+    config = config.model_copy(deep=True)
+    config.show.format = format  # type: ignore[assignment]
+    manager = create_prompt_manager(config)
+    return {prompt_type: manager.get_prompt(prompt_type) for prompt_type in PromptType}
+
+
+def test_prompts_follow_the_episode_format(studio_config: StudioConfig) -> None:
+    by_format = {
+        format: format_prompts(studio_config, format)
+        for format in ("conversation", "interview", "narrative")
+    }
+
+    for prompt_type in FORMAT_PROMPTS:
+        prompts = {
+            format: prompts[prompt_type] for format, prompts in by_format.items()
+        }
+        assert len(set(prompts.values())) == 3, prompt_type
+        for format, prompt in prompts.items():
+            assert f'format="{format}"' in prompt
+            others = {"conversation", "interview", "narrative"} - {format}
+            assert not any(f'format="{other}"' in prompt for other in others)
+    narrative = by_format["narrative"][PromptType.SCRIPT_GENERATOR]
+    assert "single narrator, speaker1" in narrative
+    assert '"speaker": "speaker2"' not in narrative
+    assert (
+        '"speaker": "speaker2"'
+        in by_format["conversation"][PromptType.SCRIPT_GENERATOR]
+    )
+
+
+def test_narrative_prompts_name_the_only_speaker(studio_config: StudioConfig) -> None:
+    config = studio_config.model_copy(deep=True)
+    config.show.format = "narrative"
+    config.speakers = {"narrator": config.speakers["speaker1"]}
+
+    prompt = create_prompt_manager(config).get_prompt(PromptType.SCRIPT_GENERATOR)
+
+    assert "single narrator, narrator" in prompt
+    assert "speaker1" not in prompt and "speaker2" not in prompt
+
+
+def test_script_with_an_unknown_speaker_fails_before_tts(
+    studio: PodcastStudio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        studio_module,
+        "generate_audio_segment",
+        lambda text, *_, **__: calls.append(text),
+    )
+    script = {
+        "sections": {
+            "0": {"segments": [{"id": 1, "speaker": "speaker1", "content": "Hi"}]},
+            "1": {"segments": [{"id": 1, "speaker": "speaker3", "content": "Who?"}]},
+        }
+    }
+
+    with pytest.raises(ValueError, match=r"speakers \['speaker3'\]"):
+        studio.generate_podcast_from_script(script)
+    assert calls == []
+
+
+def test_two_speaker_config_and_cached_script_keep_working(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A configuration and a script.json written before episode formats existed."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(studio_module, "AgentsManager", FakeAgentsManager)
+    spoken: list[str] = []
+
+    def fake_tts(text: str, speaker: Speaker, output_path: Path) -> AudioSegment:
+        spoken.append(speaker.name)
+        return AudioSegment.silent(duration=100)
+
+    monkeypatch.setattr(studio_module, "generate_audio_segment", fake_tts)
+    config = json.loads((package_root / "default_config.json").read_text())
+    del config["show"]["format"]
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
+    output_dir = tmp_path / "output" / "old"
+    output_dir.mkdir(parents=True)
+    segments = [
+        {"id": 1, "speaker": "speaker1", "content": "Hi", "type": "narrative"},
+        {"id": 2, "speaker": "speaker2", "content": "Hey", "type": "reaction"},
+    ]
+    (output_dir / "script.json").write_text(
+        json.dumps({"sections": {"0": {"section_id": 0, "segments": segments}}})
+    )
+
+    podcast = generate_podcast_episode("old", "content", config=str(config_path))
+
+    assert podcast is not None
+    assert spoken == ["Zach", "Emily"]
+    assert StudioConfig.model_validate(config).show.format == "conversation"
 
 
 @pytest.mark.usefixtures("fake_studio")

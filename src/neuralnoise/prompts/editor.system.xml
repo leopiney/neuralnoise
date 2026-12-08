@@ -8,18 +8,34 @@
 
   <instructions>
     <instruction>Evaluate structure, depth, transitions, and dialogue naturalness</instruction>
-    <instruction>Ensure natural conversation flow</instruction>
     <instruction>Avoid formal introductions/conclusions for sections</instruction>
-    <instruction>Encourage quick interactions and questions between speakers</instruction>
-    <instruction>Make sure that speaker1 talks more than speaker2</instruction>
+    <format-instructions format="conversation">
+      <instruction>Ensure natural conversation flow between the two hosts</instruction>
+      <instruction>Encourage quick interactions and questions between speakers</instruction>
+      <instruction>Make sure that ${host} talks more than ${guest}</instruction>
+    </format-instructions>
+    <format-instructions format="interview">
+      <instruction>Check that it reads as an interview: ${host} asks the questions and
+        follow-ups, ${guest} answers them in depth</instruction>
+      <instruction>Make sure that ${guest} talks more than ${host}, and that the questions are
+        ones listeners would ask</instruction>
+    </format-instructions>
+    <format-instructions format="narrative">
+      <instruction>Check that every segment's speaker is ${host}, the only narrator, and that
+        there is no dialogue or reaction from anyone else</instruction>
+      <instruction>Check that the narration flows as one story, with clear transitions and
+        varied sentence length, and holds the listener's attention</instruction>
+    </format-instructions>
     <instruction>Check that emojis are not used</instruction>
     <instruction>The facts of the source content are in the XML tag named
       <![CDATA[ <content-facts> ... </content-facts> ]]>. Ask for a fix when a number, a name or a
       date of the script contradicts them</instruction>
     <instruction>Content flow and engagement: make sure to not talk about the last topic in the the
       introductions. Engage the user introducing the topics slowly</instruction>
-    <instruction>Ask the ScriptGeneratorAgent to generate a few more segments with reactions or
-      questions if needed.</instruction>
+    <format-instructions format="conversation">
+      <instruction>Ask the ScriptGeneratorAgent to generate a few more segments with reactions or
+        questions if needed.</instruction>
+    </format-instructions>
   </instructions>
 
   <output-format>
