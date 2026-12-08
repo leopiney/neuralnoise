@@ -71,6 +71,17 @@ def test_speech_without_voice_settings(client: MagicMock) -> None:
     assert call.kwargs["voice_settings"] is None
 
 
+def test_compose_music(client: MagicMock) -> None:
+    client.return_value.music.compose.return_value = iter([b"mu", b"sic"])
+
+    assert tts.compose_music("Upbeat synth jingle", 8000) == b"music"
+    call = client.return_value.music.compose.call_args
+    assert call.kwargs["prompt"] == "Upbeat synth jingle"
+    assert call.kwargs["music_length_ms"] == 8000
+    assert call.kwargs["force_instrumental"] is True
+    assert call.kwargs["output_format"] == "mp3_44100_128"
+
+
 def test_other_providers_are_rejected() -> None:
     with pytest.raises(ValidationError):
         speaker(provider="openai")

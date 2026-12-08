@@ -20,6 +20,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 ## Features
 
 - 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) agents that hand the work off to each other
+- 🎭 Three episode formats: a two-host conversation, an interview with an expert, or a single-narrator story
 - 🧭 A Content curator that researches a topic on the web and picks the sources for you
 - 🖼️ A Media describer that looks at the images and short videos of the articles, so the episode also covers the charts, tables and demos the text leaves out
 - 💰 Sponsor breaks: a Sponsors agent writes an ad read that segues from the conversation
@@ -27,6 +28,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 - 🔀 Any LLM: the agents' models are routed through [any-llm](https://github.com/mozilla-ai/any-llm), so they can run on OpenAI, Anthropic, Gemini, Ollama and dozens of other providers
 - 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api), or offline and free with [Piper](https://github.com/OHF-Voice/piper1-gpl)
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
+- 🎵 [Intro and outro music](#music-and-sound-effects), from your files or composed by ElevenLabs from a description, and section transitions
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
 
 <p align="center">
@@ -118,22 +120,55 @@ The script is saved to `output/<name>/script.json` and the show notes written by
 producer to `output/<name>/show_notes.md`. Pass `--config <file>` to use another
 configuration, for example one per show.
 
+The episode is exported to `output/<name>/output.wav`. Pass `--format mp3` or `--format ogg`
+for another format. An MP3 is ready for podcast hosting: it carries the show notes as ID3 tags,
+with the title, the description (as the comment) and one chapter marker per section.
+
+```
+nn generate --name <name> --format mp3 <url|file>
+```
+
+### Episode formats
+
+`show.format` picks how the episode is told; the planner, the writer, the editor and the
+Sponsors agent follow it:
+
+| Format | What it sounds like | Speakers |
+| --- | --- | --- |
+| `conversation` (default) | Two hosts talk the topic through, with quick reactions | At least two: the first leads, the second explains |
+| `interview` | The first speaker interviews the second, an expert who gives the long answers | At least two: interviewer, then guest |
+| `narrative` | A single narrator tells the topic as a story, like an audio documentary | One is enough: only the first speaker talks |
+
+```
+nn init --set show.format=narrative
+```
+
+A narrative show can list a single speaker under `speakers`. Before recording, a script whose
+lines name a speaker that is not in `speakers` stops with an error, so no voice is spent on it.
+Prompts copied with `nn init --prompts` keep each format's instructions in
+`<format-instructions format="...">` blocks; only the blocks of the show's format reach the
+agents.
+
 ### Images and videos
 
 A chart or a table often holds numbers the text of an article never spells out. For each web
-page, the Media describer looks at its images and short videos and replaces each one, in
-`output/<name>/content.md`, with a `<figure>` block that says what it shows; the rest of the
-team reads that as part of the content. It leaves out what is not part of the article: icons
-and banners by their size, and ads, logos and decorative pictures by what the model sees.
+page and PDF, the Media describer looks at its images and short videos (for a PDF, its figures:
+embedded images and drawn charts) and replaces each one, in `output/<name>/content.md`, with a
+`<figure>` block that says what it shows; the rest of the team reads that as part of the
+content. It leaves out what is not part of the article: icons and banners by their size, and
+ads, logos and decorative pictures by what the model sees.
 
-- It describes up to 10 images and videos per page, each up to 50 MB. A video is read as six
-  frames spread over it, so the model does not hear its sound.
+- It describes up to 10 images and videos per page or PDF, each up to 50 MB. A video is read as
+  six frames spread over it, so the model does not hear its sound.
 - Its model must accept images. It runs on the model of the `llm` section unless
   `agent_models` gives `MediaDescriberAgent` another one.
 - `"describe_media": false` in the configuration turns it off (`nn init --set
   describe_media=false`).
-- It reads images and videos from the web only: the figures of a PDF and local image files are
-  left out.
+- The figures of a PDF are rendered from the file at 150 DPI and reach the model without
+  temporary files or downloads. Each one is placed with the text of its page, often after it,
+  and one under 120 pixels on a side is left out.
+- Images and videos are read from the web and from PDFs: local image and video files are left
+  out.
 
 To change what the agents are told, `nn init --prompts` copies the default prompts to
 `prompts/` and points the configuration at them.
@@ -210,7 +245,7 @@ Without the extra installed, a Piper host fails with the `pip install` command t
 | Content summarizer | Reads the content once and writes its summary and its facts for the rest of the team |
 | Content analyzer | Finds the segments worth talking about |
 | Project manager | Plans the sections of the episode and decides when the script is done |
-| Script writer | Writes the dialogue of each section |
+| Script writer | Writes the dialogue (or the narration) of each section |
 | Script editor | Reviews each section and asks for changes |
 | Sponsors | When the config lists sponsors: writes a sponsor break after the introduction |
 | Post producer | Writes the show notes once the script is finished |
@@ -236,6 +271,52 @@ after the introduction:
 ]
 ```
 
+## Music and sound effects
+
+Add an `audio` section to your configuration file to play music before the first line and
+after the last, and a short stinger between two sections. The music can be your own files,
+or composed by the [ElevenLabs Music API](https://elevenlabs.io/docs/api-reference/music/compose)
+from a description:
+
+```json
+"audio": {
+  "intro": "music/intro.mp3",
+  "outro_prompt": "Calm lo-fi piano, fading out",
+  "composed_music_ms": 10000,
+  "section_transition": "music/whoosh.wav",
+  "fade_in_ms": 1000,
+  "fade_out_ms": 2000,
+  "music_volume_db": -6,
+  "transition_volume_db": -6
+}
+```
+
+- Every key is optional; without the section, the episode is the voices alone.
+- For the intro and the outro, a file (`intro`, `outro`) comes first; without one, the prompt
+  (`intro_prompt`, `outro_prompt`) is sent to ElevenLabs, which composes `composed_music_ms`
+  of instrumental music (3 to 600 seconds) with the same `ELEVENLABS_API_KEY` as the voices.
+  Music generation is billed to your ElevenLabs account; the music is saved to
+  `output/<name>/music/` and reused while the prompt and length stay the same.
+- Paths are relative to the folder you run `nn` in, in any format FFmpeg reads.
+- The intro and outro fade in and out (`fade_in_ms`, `fade_out_ms`) and are played at
+  `music_volume_db` dB, the transition at `transition_volume_db` dB, from the level of their
+  files. The voices are normalized on their own, so the music does not change their level.
+- The intro is part of the first MP3 chapter, a transition of the chapter it opens, and the
+  outro of the last chapter.
+- `nn generate` checks that the files exist before it reads any source or calls any model.
+
+The same settings are options of `nn generate`. Each one replaces the same key of the
+configuration, and a file still comes before a prompt (a configured `intro` file plays even
+with `--intro-prompt`):
+
+```
+nn generate --name <name> <url|file> --intro music/intro.mp3 --outro-prompt "Calm lo-fi piano"
+```
+
+`--intro`, `--outro`, `--intro-prompt`, `--outro-prompt` and `--section-transition` are
+available; `nn init --set audio.intro_prompt="Upbeat synth jingle"` saves one to the
+configuration.
+
 ## Want to edit the generated script?
 
 The generated script and audio segments are saved in the `output/<name>` folder. To edit the script:
@@ -252,12 +333,14 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [ ] Add interactive ways of using NeuralNoise (Gradio/Colab/etc)
 - [x] Add local LLM provider. More generic LLM configuration: any provider through any-llm.
 - [x] Add local TTS provider: offline voices with Piper.
-- [ ] Add podcast generation format options: interview, narrative, etc.
+- [x] Add podcast generation format options: conversation, interview and narrative.
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [x] Use the images and videos of the articles: a Media describer turns them into text for the team.
-- [ ] Describe the figures of PDFs, and give videos to the models that take them whole (Gemini).
-- [ ] Add music and sound effects options
+- [x] Export publish-ready MP3s, with the show notes and chapters as ID3 tags (`nn generate --format mp3`).
+- [x] Describe the figures of PDFs.
+- [ ] Give videos to the models that take them whole (Gemini).
+- [x] Add music and sound effects options: intro and outro music (files or ElevenLabs Music prompts) and section transitions
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)
 
 ## Contributing

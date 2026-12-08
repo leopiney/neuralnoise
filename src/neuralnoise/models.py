@@ -1,10 +1,14 @@
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Discriminator, Field, Tag
+from pydantic import BaseModel, Discriminator, Field, Tag, model_validator
 
 DEFAULT_LLM_MODEL = "openai:gpt-6.1-terra"
 DEFAULT_VOICE_MODEL = "eleven_v4"
+
+EpisodeFormat = Literal["conversation", "interview", "narrative"]
+AudioFormat = Literal["wav", "mp3", "ogg"]
+AUDIO_FORMATS: tuple[AudioFormat, ...] = ("wav", "mp3", "ogg")
 
 
 class VoiceSettings(BaseModel):
@@ -72,6 +76,12 @@ class Show(BaseModel):
     name: str
     about: str
     language: str
+    format: EpisodeFormat = Field(
+        default="conversation",
+        description="conversation: two hosts talk the topic through; interview: the "
+        "first speaker interviews the second, an expert; narrative: a single "
+        "narrator tells it",
+    )
 
     min_segments: int = 4
     max_segments: int = 10
@@ -95,6 +105,58 @@ class LLMSettings(BaseModel):
     )
 
 
+class AudioSettings(BaseModel):
+    """Music and sound effects mixed around the voices. Paths are read relative to
+    the folder ``nn`` runs in, in any format FFmpeg reads. A file takes precedence
+    over a prompt."""
+
+    intro: Path | None = Field(
+        default=None, description="Music played before the first line"
+    )
+    outro: Path | None = Field(
+        default=None, description="Music played after the last line"
+    )
+    intro_prompt: str | None = Field(
+        default=None,
+        description="Description of the intro music for the ElevenLabs Music API to "
+        "compose, when `intro` is not set",
+    )
+    outro_prompt: str | None = Field(
+        default=None,
+        description="Description of the outro music for the ElevenLabs Music API to "
+        "compose, when `outro` is not set",
+    )
+    composed_music_ms: int = Field(
+        default=10_000,
+        ge=3000,
+        le=600_000,
+        description="Length of the music composed from a prompt",
+    )
+    section_transition: Path | None = Field(
+        default=None, description="Stinger played between two sections"
+    )
+    fade_in_ms: int = Field(
+        default=1000, ge=0, description="Fade-in of the intro and outro music"
+    )
+    fade_out_ms: int = Field(
+        default=2000, ge=0, description="Fade-out of the intro and outro music"
+    )
+    music_volume_db: float = Field(
+        default=-6.0, description="Gain of the intro and outro music, in dB"
+    )
+    transition_volume_db: float = Field(
+        default=-6.0, description="Gain of the section transition, in dB"
+    )
+
+    def check_files(self) -> None:
+        """Raise ``FileNotFoundError`` naming the audio files that do not exist."""
+        paths = (self.intro, self.outro, self.section_transition)
+        if missing := [p for p in paths if p is not None and not p.is_file()]:
+            raise FileNotFoundError(
+                f"Audio files not found: {', '.join(str(path) for path in missing)}"
+            )
+
+
 class StudioConfig(BaseModel):
     show: Show
     speakers: dict[str, Speaker]
@@ -105,7 +167,20 @@ class StudioConfig(BaseModel):
         "the web pages. Its model must accept images. False leaves them out",
     )
     sponsors: list[Sponsor] = []
+    audio: AudioSettings | None = Field(
+        default=None, description="Intro and outro music and section transitions"
+    )
     prompts_dir: Path | None = None
+
+    @model_validator(mode="after")
+    def _enough_speakers(self) -> "StudioConfig":
+        needed = 1 if self.show.format == "narrative" else 2
+        if len(self.speakers) < needed:
+            raise ValueError(
+                f"A {self.show.format} show needs at least {needed} speaker(s), "
+                f"got {len(self.speakers)}"
+            )
+        return self
 
 
 class ContentSegment(BaseModel):
@@ -126,7 +201,7 @@ class ContentAnalysis(BaseModel):
 
 class ScriptSegment(BaseModel):
     id: int
-    speaker: Literal["speaker1", "speaker2"]
+    speaker: str = Field(..., description="Key of the speaker in `speakers`")
     content: str
     type: Literal["narrative", "reaction", "question"]
     blank_duration: float | None = Field(

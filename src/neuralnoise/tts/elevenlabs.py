@@ -55,3 +55,20 @@ class ElevenLabsProvider:
             request_options={"max_retries": MAX_RETRIES},
         )
         return b"".join(audio)
+
+
+def compose_music(prompt: str, length_ms: int) -> bytes:
+    """Compose instrumental music from ``prompt`` with the ElevenLabs Music API and
+    return the mp3 audio."""
+    # Imported here: the elevenlabs client takes about two seconds to import.
+    from elevenlabs.client import ElevenLabs
+
+    client = ElevenLabs(api_key=os.getenv("ELEVENLABS_API_KEY"))
+    audio = client.music.compose(
+        prompt=prompt,
+        music_length_ms=length_ms,
+        force_instrumental=True,
+        output_format="mp3_44100_128",
+        request_options={"max_retries": MAX_RETRIES},
+    )
+    return b"".join(audio)

@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
@@ -75,7 +77,7 @@ def config_with_settings(settings: dict[str, object]) -> StudioConfig:
     return StudioConfig.model_validate(
         {
             "show": {"name": "n", "about": "a", "language": "English"},
-            "speakers": {"speaker1": host},
+            "speakers": {"speaker1": host, "speaker2": host},
         }
     )
 
@@ -106,3 +108,42 @@ def test_speaker_settings_pick_the_provider() -> None:
 def test_invalid_speaker_settings_are_rejected(settings: object) -> None:
     with pytest.raises(ValidationError):
         config_with_settings(settings)  # type: ignore[arg-type]
+
+
+def narrator_config(format: str) -> dict[str, Any]:
+    return {
+        "show": {
+            "name": "Tales",
+            "about": "Stories",
+            "language": "English",
+            "format": format,
+        },
+        "speakers": {
+            "narrator": {
+                "name": "Ana",
+                "about": "Narrator",
+                "settings": {"voice_id": "v"},
+            }
+        },
+    }
+
+
+def test_show_is_a_conversation_by_default() -> None:
+    assert Show(name="n", about="a", language="English").format == "conversation"
+
+
+def test_narrative_show_with_a_single_speaker_is_valid() -> None:
+    config = StudioConfig.model_validate(narrator_config("narrative"))
+    assert config.show.format == "narrative"
+    assert list(config.speakers) == ["narrator"]
+
+
+@pytest.mark.parametrize("format", ["conversation", "interview"])
+def test_dialogue_formats_need_two_speakers(format: str) -> None:
+    with pytest.raises(ValidationError, match="needs at least 2 speaker"):
+        StudioConfig.model_validate(narrator_config(format))
+
+
+def test_unknown_format_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        StudioConfig.model_validate(narrator_config("debate"))

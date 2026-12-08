@@ -7,10 +7,15 @@ from typing import Any, Protocol, TypeVar
 from pydub import AudioSegment
 
 from neuralnoise.models import Speaker
-from neuralnoise.tts.elevenlabs import ElevenLabsProvider, Voice, list_voices
+from neuralnoise.tts.elevenlabs import (
+    ElevenLabsProvider,
+    Voice,
+    compose_music,
+    list_voices,
+)
 from neuralnoise.tts.piper import PiperProvider
 
-__all__ = ["Voice", "generate_audio_segment", "list_voices"]
+__all__ = ["Voice", "compose_music", "generate_audio_segment", "list_voices"]
 
 SettingsT_contra = TypeVar("SettingsT_contra", contravariant=True)
 

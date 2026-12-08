@@ -18,6 +18,8 @@ from firecrawl import AsyncFirecrawl, FirecrawlError
 from firecrawl.types import SearchResultWeb
 from youtube_transcript_api import YouTubeTranscriptApi
 
+from neuralnoise.images import decode_data_url, is_figure, replace_media
+
 logger = logging.getLogger(__name__)
 
 YOUTUBE_PATH_PREFIXES = ("/shorts/", "/embed/", "/live/")
@@ -103,13 +105,23 @@ async def search_web(query: str, limit: int = 5) -> list[WebResult]:
     ]
 
 
+def _keep_figure(reference: re.Match[str]) -> str:
+    url = reference[2]
+    return f"![{reference[1]}]({url})" if is_figure(decode_data_url(url)) else ""
+
+
 def load_pdf(path: Path) -> str:
+    """Read the text of a PDF, with its figures (images and drawn charts) as Markdown
+    images that embed them in ``data:`` URLs, for the MediaDescriberAgent. Embedded,
+    they need no temporary files and no network. Figures smaller than
+    :data:`neuralnoise.images.MIN_SIDE` are dropped."""
     # Imported here: it takes half a second to import.
     import pymupdf4llm
 
     # The layout model is about 20 times slower and adds nothing for text PDFs.
     pymupdf4llm.use_layout(False)
-    return str(pymupdf4llm.to_markdown(str(path)))
+    content = str(pymupdf4llm.to_markdown(str(path), embed_images=True))
+    return replace_media(content, _keep_figure)
 
 
 def youtube_video_id(url: str) -> str | None:

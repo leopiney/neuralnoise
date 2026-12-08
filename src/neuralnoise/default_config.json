@@ -2,7 +2,8 @@
   "show": {
     "name": "The NeuralNoise Podcast",
     "about": "A podcast that explains interesting topics in technology and science, one episode at a time.",
-    "language": "English"
+    "language": "English",
+    "format": "conversation"
   },
   "llm": {
     "model": "openai:gpt-6.1-terra"

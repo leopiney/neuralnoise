@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,22 @@ def test_list_shows_episodes(in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "broken" not in result.output
 
 
+def test_list_finds_every_format(
+    in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for extension in ("wav", "mp3", "ogg"):
+        episode = in_tmp_dir / "output" / f"ep-{extension}"
+        episode.mkdir(parents=True)
+        (episode / f"output.{extension}").write_bytes(b"")
+    monkeypatch.setattr(cli, "get_audio_length", lambda path: 60.0)
+
+    result = runner.invoke(cli.app, ["list"])
+
+    for extension in ("wav", "mp3", "ogg"):
+        assert f"output.{extension}" in result.output
+    assert "No audio file" not in result.output
+
+
 def test_list_with_only_invalid_audio(
     in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -99,10 +116,12 @@ def test_generate_reports_unreadable_sources() -> None:
 def test_generate_extracts_then_reuses_content(
     in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls: list[tuple[str, str, Path, bool]] = []
+    calls: list[tuple[str, str, StudioConfig, str, bool]] = []
 
-    def fake_generate(name: str, content: str, config: Path, only_script: bool) -> None:
-        calls.append((name, content, config, only_script))
+    def fake_generate(
+        name: str, content: str, config: StudioConfig, format: str, only_script: bool
+    ) -> None:
+        calls.append((name, content, config, format, only_script))
 
     monkeypatch.setattr(cli, "extract_content", lambda inputs: f"from {inputs}")
     monkeypatch.setattr(
@@ -113,16 +132,32 @@ def test_generate_extracts_then_reuses_content(
     first = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
     assert first.exit_code == 0, first.output
     second = runner.invoke(
-        cli.app, ["generate", "--name", "ep", "--only-script", "b.txt"]
+        cli.app,
+        ["generate", "--name", "ep", "--only-script", "--format", "mp3", "b.txt"],
     )
     assert second.exit_code == 0, second.output
 
     content = "from ['a.txt'], with neuralnoise.json"
     assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == content
+    config = load(in_tmp_dir / "neuralnoise.json")
     assert calls == [
-        ("ep", content, Path("neuralnoise.json"), False),
-        ("ep", content, Path("neuralnoise.json"), True),
+        ("ep", content, config, "wav", False),
+        ("ep", content, config, "mp3", True),
     ]
+    assert config.audio is None
+
+
+@pytest.mark.usefixtures("config_file")
+def test_generate_rejects_unknown_formats(monkeypatch: pytest.MonkeyPatch) -> None:
+    generate = MagicMock()
+    monkeypatch.setattr(cli, "generate_podcast_episode", generate)
+
+    result = runner.invoke(
+        cli.app, ["generate", "--name", "ep", "--format", "flac", "a.txt"]
+    )
+
+    assert result.exit_code == 2
+    generate.assert_not_called()
 
 
 @pytest.mark.usefixtures("config_file")
@@ -148,6 +183,60 @@ def test_generate_curates_content_about_a_topic(
     assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == (
         "from ['a.txt']\n\nsources about Rust"
     )
+
+
+def test_generate_fails_fast_on_missing_audio_files(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extract = MagicMock()
+    monkeypatch.setattr(cli, "extract_content", extract)
+    config = load(config_file).model_dump(mode="json")
+    config["audio"] = {"intro": "music/intro.mp3"}
+    config_file.write_text(json.dumps(config))
+
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
+
+    assert result.exit_code == 1
+    assert "Audio files not found: music/intro.mp3" in result.output
+    extract.assert_not_called()
+
+
+def test_generate_music_options_override_the_config(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generate = MagicMock()
+    monkeypatch.setattr(cli, "extract_content", lambda inputs: "content")
+    monkeypatch.setattr(cli, "describe_media", lambda content, config: content)
+    monkeypatch.setattr(cli, "generate_podcast_episode", generate)
+    config = load(config_file).model_dump(mode="json")
+    config["audio"] = {"outro_prompt": "Piano", "music_volume_db": -12}
+    config_file.write_text(json.dumps(config))
+    (config_file.parent / "outro.wav").write_bytes(b"")
+
+    options = ["--intro-prompt", "Synth jingle", "--outro", "outro.wav"]
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt", *options])
+
+    assert result.exit_code == 0, result.output
+    audio = generate.call_args.kwargs["config"].audio
+    assert audio.intro_prompt == "Synth jingle"
+    assert audio.outro == Path("outro.wav")
+    assert audio.outro_prompt == "Piano"
+    assert audio.music_volume_db == -12
+
+
+def test_generate_fails_fast_on_a_missing_music_option(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extract = MagicMock()
+    monkeypatch.setattr(cli, "extract_content", extract)
+
+    result = runner.invoke(
+        cli.app, ["generate", "--name", "ep", "a.txt", "--intro", "intro.mp3"]
+    )
+
+    assert result.exit_code == 1
+    assert "Audio files not found: intro.mp3" in result.output
+    extract.assert_not_called()
 
 
 def test_generate_without_config() -> None:
@@ -181,7 +270,7 @@ def test_init_asks_the_questions_and_the_keys(
 ) -> None:
     monkeypatch.setattr(cli, "_in_terminal", lambda: True)
     # The model is answered with --set; Enter takes a question's default.
-    answers = ["Tech Tonic", "", "Spanish", "Ana", "", "", "", "", ""]
+    answers = ["Tech Tonic", "", "Spanish", "interview", "Ana", "", "", "", "", ""]
     keys = ["sk-ant-test", ""]
     result = runner.invoke(
         cli.app,
@@ -193,6 +282,7 @@ def test_init_asks_the_questions_and_the_keys(
     config = load(in_tmp_dir / "shows" / "tech.json")
     assert (config.show.name, config.show.language) == ("Tech Tonic", "Spanish")
     assert config.llm.model == "anthropic:claude-x"
+    assert config.show.format == "interview"
     assert config.speakers["speaker1"].name == "Ana"
     assert config.speakers["speaker2"].name == "Emily"
     assert (in_tmp_dir / ".env").read_text() == "ANTHROPIC_API_KEY=sk-ant-test\n"
@@ -264,3 +354,18 @@ def test_voices_lists_the_account_voices(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "Alice" in found.output
     assert "No voices found." in runner.invoke(cli.app, ["voices"]).output
     assert searches == ["ali", None]
+
+
+def test_init_sets_the_episode_format(in_tmp_dir: Path) -> None:
+    result = runner.invoke(cli.app, ["init", "--set", "show.format=narrative"])
+
+    assert result.exit_code == 0, result.output
+    assert load(in_tmp_dir / "neuralnoise.json").show.format == "narrative"
+    saved = json.loads((in_tmp_dir / "neuralnoise.json").read_text())
+    assert saved["show"]["format"] == "narrative"
+
+
+def test_init_rejects_an_unknown_format(in_tmp_dir: Path) -> None:
+    result = runner.invoke(cli.app, ["init", "--set", "show.format=debate"])
+    assert result.exit_code == 1
+    assert "Invalid configuration" in result.output
