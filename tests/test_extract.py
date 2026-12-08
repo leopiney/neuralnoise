@@ -9,7 +9,7 @@ from firecrawl import FirecrawlError
 from firecrawl.types import Document, SearchResultWeb
 from youtube_transcript_api import YouTubeTranscriptApi
 
-from neuralnoise import extract
+from neuralnoise import extract, images
 from neuralnoise.extract import (
     WebResult,
     aextract_content,
@@ -78,6 +78,17 @@ def test_pdf_file_becomes_markdown() -> None:
     assert "# Rust 2026" in content
     assert "borrow checker" in content
     assert "Second page body." in content
+
+
+def test_pdf_figures_are_embedded_and_small_ones_dropped() -> None:
+    content = load_document(FIXTURES / "figure.pdf")
+
+    assert "Figure 1: Revenue per quarter." in content
+    # The fixture has a chart and a 50-point logo; only the chart is a figure.
+    (reference,) = images.MARKDOWN_IMAGE.finditer(content)
+    assert reference[0] == f"![]({reference[2]})"
+    assert reference[2].startswith("data:image/png;base64,")
+    assert images.is_figure(images.decode_data_url(reference[2]))
 
 
 def test_web_page_is_read_with_firecrawl(monkeypatch: pytest.MonkeyPatch) -> None:

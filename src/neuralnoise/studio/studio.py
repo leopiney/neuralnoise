@@ -9,7 +9,7 @@ from pydub.effects import normalize
 from tqdm.auto import tqdm
 
 from neuralnoise.llm import AnyLLMConfig
-from neuralnoise.media import strip_media
+from neuralnoise.media import strip_embedded_media, strip_media
 from neuralnoise.models import LLMSettings, StudioConfig
 from neuralnoise.prompt_manager import PromptManager, PromptType
 from neuralnoise.studio.agents.agents_manager import AgentsManager
@@ -114,6 +114,8 @@ class PodcastStudio:
     def generate_script(self, content: str) -> dict[str, Any]:
         """Generate a podcast script with the agents and return the sections, the
         show notes and the conversation transcript."""
+        # Content that did not go through describe_media still embeds PDF figures.
+        content = strip_embedded_media(content)
         initial_message = self.prompt_manager.get_prompt(PromptType.USER_MESSAGE)
         result = self.agents_manager.run(content, initial_message)
 
