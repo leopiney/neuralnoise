@@ -6,6 +6,9 @@ from pydantic import BaseModel, Field
 DEFAULT_LLM_MODEL = "openai:gpt-6.1-terra"
 DEFAULT_VOICE_MODEL = "eleven_v4"
 
+AudioFormat = Literal["wav", "mp3", "ogg"]
+AUDIO_FORMATS: tuple[AudioFormat, ...] = ("wav", "mp3", "ogg")
+
 
 class VoiceSettings(BaseModel):
     """ElevenLabs voice settings. A setting left out is not sent, so the voice keeps

@@ -1,12 +1,12 @@
 import json
 import logging
 from pathlib import Path
-from typing import Literal
 
 from pydub import AudioSegment
 
-from neuralnoise.models import ShowNotes, StudioConfig
-from neuralnoise.studio.studio import PodcastStudio, load_config
+from neuralnoise.models import AudioFormat, ShowNotes, StudioConfig
+from neuralnoise.studio.studio import PodcastStudio, join_sections, load_config
+from neuralnoise.studio.tags import tag_mp3
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ def generate_podcast_episode(
     name: str,
     content: str,
     config: StudioConfig | str | Path,
-    format: Literal["wav", "mp3", "ogg"] = "wav",
+    format: AudioFormat = "wav",
     only_script: bool = False,
 ) -> AudioSegment | None:
     """Generate a podcast episode from a given content.
@@ -24,7 +24,8 @@ def generate_podcast_episode(
         name: Name of the podcast episode.
         content: Content to generate the podcast episode from.
         config: Studio configuration, or the path to a JSON configuration file.
-        format: Format of the podcast episode.
+        format: Format of the podcast episode. An MP3 also gets the show notes
+            (title, description and chapters) as ID3 tags.
         only_script: Whether to only generate the script and not the podcast.
     """
     # Create output directory
@@ -53,12 +54,16 @@ def generate_podcast_episode(
 
     # Generate audio segments and create the podcast
     logger.info("🎙️  Recording podcast episode")
-    podcast = studio.generate_podcast_from_script(script)
+    sections = studio.record_sections(script)
+    podcast = join_sections(sections)
 
     # Export podcast
     podcast_filepath = output_dir / f"output.{format}"
     logger.info("️💾  Exporting podcast to %s", podcast_filepath)
     podcast.export(podcast_filepath, format=format)
+    if format == "mp3" and script.get("show_notes"):
+        notes = ShowNotes.model_validate(script["show_notes"])
+        tag_mp3(podcast_filepath, notes, [len(section) for section in sections])
 
     logger.info("✅  Podcast generation complete")
 
