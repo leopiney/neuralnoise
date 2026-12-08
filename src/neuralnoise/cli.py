@@ -12,7 +12,7 @@ from pydub.exceptions import CouldntDecodeError
 from tabulate import tabulate
 
 from neuralnoise.extract import extract_content
-from neuralnoise.models import StudioConfig
+from neuralnoise.models import AUDIO_FORMATS, AudioFormat, StudioConfig
 from neuralnoise.studio import (
     curate_content,
     describe_media,
@@ -58,8 +58,9 @@ def _gather_content(inputs: list[str] | None, topic: str | None, config: Path) -
     return describe_media("\n\n".join(parts), config)
 
 
+# Typer takes each command-line option as a parameter, so the options cannot be split out.
 @app.command()
-def generate(
+def generate(  # noqa: PLR0913
     name: Annotated[str, typer.Option(help="Name of the podcast episode")],
     input: Annotated[
         list[str] | None,
@@ -80,6 +81,13 @@ def generate(
     only_script: Annotated[
         bool, typer.Option(help="Only generate the script and exit")
     ] = False,
+    format: Annotated[
+        AudioFormat,
+        typer.Option(
+            help="Audio format of the episode. An MP3 gets the show notes (title, "
+            "description and chapters) as ID3 tags, ready for podcast hosting."
+        ),
+    ] = "wav",
 ) -> None:
     """
     Generate a script from one or more input text files using the specified configuration.
@@ -89,6 +97,8 @@ def generate(
     nn generate <url|file> [<url|file>...] --name <name>
 
     nn generate --topic "<topic>" --name <name> --config my-show.json
+
+    nn generate <url|file> --name <name> --format mp3
     """
     if not config.exists():
         typer.secho(
@@ -129,6 +139,7 @@ def generate(
         name,
         content,
         config=config,
+        format=format,
         only_script=only_script,
     )
 
@@ -167,7 +178,11 @@ def list_episodes() -> None:
 
     episode_data = []
     for episode in sorted(episodes):
-        audio_files = list(episode.glob("*.wav")) + list(episode.glob("*.mp3"))
+        audio_files = [
+            path
+            for extension in AUDIO_FORMATS
+            for path in episode.glob(f"*.{extension}")
+        ]
         if audio_files:
             audio_file = audio_files[0]  # Take the first audio file found
             length_seconds = get_audio_length(audio_file)
