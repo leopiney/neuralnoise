@@ -5,7 +5,7 @@ from pathlib import Path
 from pydub import AudioSegment
 
 from neuralnoise.models import AudioFormat, ShowNotes, StudioConfig
-from neuralnoise.studio.studio import PodcastStudio, join_sections, load_config
+from neuralnoise.studio.studio import PodcastStudio, load_config
 from neuralnoise.studio.tags import tag_mp3
 
 logger = logging.getLogger(__name__)
@@ -54,8 +54,7 @@ def generate_podcast_episode(
 
     # Generate audio segments and create the podcast
     logger.info("🎙️  Recording podcast episode")
-    sections = studio.record_sections(script)
-    podcast = join_sections(sections)
+    podcast, chapter_lengths = studio.mix(studio.record_sections(script))
 
     # Export podcast
     podcast_filepath = output_dir / f"output.{format}"
@@ -63,7 +62,7 @@ def generate_podcast_episode(
     podcast.export(podcast_filepath, format=format)
     if format == "mp3" and script.get("show_notes"):
         notes = ShowNotes.model_validate(script["show_notes"])
-        tag_mp3(podcast_filepath, notes, [len(section) for section in sections])
+        tag_mp3(podcast_filepath, notes, chapter_lengths)
 
     logger.info("✅  Podcast generation complete")
 

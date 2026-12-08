@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from dotenv import find_dotenv, load_dotenv
@@ -12,7 +12,7 @@ from pydub.exceptions import CouldntDecodeError
 from tabulate import tabulate
 
 from neuralnoise.extract import extract_content
-from neuralnoise.models import AUDIO_FORMATS, AudioFormat, StudioConfig
+from neuralnoise.models import AUDIO_FORMATS, AudioFormat, AudioSettings, StudioConfig
 from neuralnoise.studio import (
     curate_content,
     describe_media,
@@ -58,6 +58,29 @@ def _gather_content(inputs: list[str] | None, topic: str | None, config: Path) -
     return describe_media("\n\n".join(parts), config)
 
 
+def _studio_config(config: Path, audio: dict[str, Any]) -> StudioConfig:
+    """The configuration at ``config``, with the ``audio`` options given on the
+    command line in place of the ones of its audio section."""
+    studio_config = StudioConfig.model_validate_json(config.read_text())
+    if options := {key: value for key, value in audio.items() if value is not None}:
+        current = studio_config.audio or AudioSettings()
+        studio_config.audio = AudioSettings.model_validate(
+            {**current.model_dump(), **options}
+        )
+    if studio_config.audio:
+        # Before the content is extracted: a missing music file would otherwise
+        # fail only after the web scraping and the LLM calls.
+        try:
+            studio_config.audio.check_files()
+        except FileNotFoundError as error:
+            typer.secho(str(error), fg=typer.colors.RED)
+            raise typer.Exit(1) from error
+    return studio_config
+
+
+AUDIO_OPTION = "Overrides the audio section of the configuration."
+
+
 # Typer takes each command-line option as a parameter, so the options cannot be split out.
 @app.command()
 def generate(  # noqa: PLR0913
@@ -88,6 +111,32 @@ def generate(  # noqa: PLR0913
             "description and chapters) as ID3 tags, ready for podcast hosting."
         ),
     ] = "wav",
+    intro: Annotated[
+        Path | None,
+        typer.Option(help=f"Music file played before the first line. {AUDIO_OPTION}"),
+    ] = None,
+    outro: Annotated[
+        Path | None,
+        typer.Option(help=f"Music file played after the last line. {AUDIO_OPTION}"),
+    ] = None,
+    intro_prompt: Annotated[
+        str | None,
+        typer.Option(
+            help="Description of the intro music for ElevenLabs to compose when no "
+            f"intro file is set. {AUDIO_OPTION}"
+        ),
+    ] = None,
+    outro_prompt: Annotated[
+        str | None,
+        typer.Option(
+            help="Description of the outro music for ElevenLabs to compose when no "
+            f"outro file is set. {AUDIO_OPTION}"
+        ),
+    ] = None,
+    section_transition: Annotated[
+        Path | None,
+        typer.Option(help=f"Sound file played between two sections. {AUDIO_OPTION}"),
+    ] = None,
 ) -> None:
     """
     Generate a script from one or more input text files using the specified configuration.
@@ -99,6 +148,8 @@ def generate(  # noqa: PLR0913
     nn generate --topic "<topic>" --name <name> --config my-show.json
 
     nn generate <url|file> --name <name> --format mp3
+
+    nn generate <url|file> --name <name> --intro-prompt "Upbeat synth jingle"
     """
     if not config.exists():
         typer.secho(
@@ -106,6 +157,17 @@ def generate(  # noqa: PLR0913
             fg=typer.colors.RED,
         )
         raise typer.Exit(1)
+
+    studio_config = _studio_config(
+        config,
+        {
+            "intro": intro,
+            "outro": outro,
+            "intro_prompt": intro_prompt,
+            "outro_prompt": outro_prompt,
+            "section_transition": section_transition,
+        },
+    )
 
     typer.secho(f"Generating podcast episode {name}", fg=typer.colors.GREEN)
 
@@ -138,7 +200,7 @@ def generate(  # noqa: PLR0913
     generate_podcast_episode(
         name,
         content,
-        config=config,
+        config=studio_config,
         format=format,
         only_script=only_script,
     )

@@ -20,6 +20,7 @@ from neuralnoise.studio.agents.state import (
     CONTENT_CURATOR,
     MEDIA_DESCRIBER,
 )
+from neuralnoise.studio.audio import load_show_audio
 from neuralnoise.tts import generate_audio_segment
 
 
@@ -104,6 +105,9 @@ class PodcastStudio:
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.config = config
+        # A missing music file fails here, before any LLM or TTS call.
+        if config.audio:
+            config.audio.check_files()
         self.prompt_manager = create_prompt_manager(config)
         self.agents_manager = AgentsManager(
             config=model_configs(config.llm),
@@ -136,7 +140,20 @@ class PodcastStudio:
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
         """Generate the podcast audio from the script using TTS."""
-        return join_sections(self.record_sections(script))
+        episode, _ = self.mix(self.record_sections(script))
+        return episode
+
+    def mix(self, sections: list[AudioSegment]) -> tuple[AudioSegment, list[int]]:
+        """The episode from the recordings of its sections, with the music of the
+        ``audio`` configuration, and the length of the chapter of each section.
+
+        The voices are normalized before the music goes in, so they sound the same
+        with or without it.
+        """
+        show_audio = load_show_audio(self.config.audio, self.work_dir / "music")
+        lengths = [len(section) for section in sections]
+        episode = show_audio.mix(join_sections(sections), lengths)
+        return episode, show_audio.chapter_lengths(lengths)
 
     def record_sections(self, script: dict[str, Any]) -> list[AudioSegment]:
         """Voice the script with TTS: one recording per section, in order, so the

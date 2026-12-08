@@ -10,6 +10,7 @@ from neuralnoise.extract import extract_content
 from neuralnoise.llm import AnyLLMConfig
 from neuralnoise.models import (
     DEFAULT_LLM_MODEL,
+    AudioSettings,
     LLMSettings,
     PodcastScript,
     SharedContext,
@@ -263,8 +264,12 @@ def test_generate_podcast_from_script(
 
 
 class FakeStudio:
+    # The real mixing, on the fake recordings below.
+    mix = PodcastStudio.mix
+
     def __init__(self, work_dir: Path, config: StudioConfig) -> None:
         self.work_dir = work_dir
+        self.config = config
         self.generated: list[str] = []
 
     def generate_script(self, content: str) -> dict[str, Any]:
@@ -439,6 +444,36 @@ def test_generate_episode_tags_the_mp3_with_the_show_notes(
     ]
     assert chapters == [("Intro", 0, 1000), ("Deep dive", 1000, 3000)]
     assert tags.getall("CTOC")[0].child_element_ids == ["chp1", "chp2"]
+
+
+@pytest.mark.usefixtures("fake_studio")
+def test_mp3_chapters_include_the_music(
+    tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    output_dir = tmp_path / "output" / "ep"
+    output_dir.mkdir(parents=True)
+    notes = NOTES.model_copy(update={"chapters": ["Intro", "Deep dive"]})
+    script = {"sections": {}, "show_notes": notes.model_dump()}
+    (output_dir / "script.json").write_text(json.dumps(script))
+    for name, duration in (("intro", 500), ("outro", 700), ("sting", 200)):
+        AudioSegment.silent(duration=duration).export(tmp_path / f"{name}.wav", "wav")
+    studio_config.audio = AudioSettings(
+        intro=Path("intro.wav"),
+        outro=Path("outro.wav"),
+        section_transition=Path("sting.wav"),
+    )
+
+    podcast = generate_podcast_episode(
+        "ep", "content", config=studio_config, format="mp3"
+    )
+
+    assert podcast is not None
+    assert len(podcast) == 500 + 1000 + 200 + 2000 + 700
+    chapters = sorted(
+        (chap.start_time, chap.end_time)
+        for chap in ID3(output_dir / "output.mp3").getall("CHAP")
+    )
+    assert chapters == [(0, 1500), (1500, 4400)]
 
 
 @pytest.mark.usefixtures("fake_studio")
