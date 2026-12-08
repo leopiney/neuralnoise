@@ -27,7 +27,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 - 🔀 Any LLM: the agents' models are routed through [any-llm](https://github.com/mozilla-ai/any-llm), so they can run on OpenAI, Anthropic, Gemini, Ollama and dozens of other providers
 - 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api)
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
-- 🎵 [Intro and outro music and section transitions](#music-and-sound-effects) of your own
+- 🎵 [Intro and outro music](#music-and-sound-effects), from your files or composed by ElevenLabs from a description, and section transitions
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
 
 <p align="center">
@@ -119,6 +119,14 @@ The script is saved to `output/<name>/script.json` and the show notes written by
 producer to `output/<name>/show_notes.md`. Pass `--config <file>` to use another
 configuration, for example one per show.
 
+The episode is exported to `output/<name>/output.wav`. Pass `--format mp3` or `--format ogg`
+for another format. An MP3 is ready for podcast hosting: it carries the show notes as ID3 tags,
+with the title, the description (as the comment) and one chapter marker per section.
+
+```
+nn generate --name <name> --format mp3 <url|file>
+```
+
 ### Images and videos
 
 A chart or a table often holds numbers the text of an article never spells out. For each web
@@ -202,13 +210,16 @@ after the introduction:
 
 ## Music and sound effects
 
-Add an `audio` section to your configuration file to play your own music before the first
-line and after the last, and a short stinger between two sections:
+Add an `audio` section to your configuration file to play music before the first line and
+after the last, and a short stinger between two sections. The music can be your own files,
+or composed by the [ElevenLabs Music API](https://elevenlabs.io/docs/api-reference/music/compose)
+from a description:
 
 ```json
 "audio": {
   "intro": "music/intro.mp3",
-  "outro": "music/outro.mp3",
+  "outro_prompt": "Calm lo-fi piano, fading out",
+  "composed_music_ms": 10000,
   "section_transition": "music/whoosh.wav",
   "fade_in_ms": 1000,
   "fade_out_ms": 2000,
@@ -218,11 +229,30 @@ line and after the last, and a short stinger between two sections:
 ```
 
 - Every key is optional; without the section, the episode is the voices alone.
+- For the intro and the outro, a file (`intro`, `outro`) comes first; without one, the prompt
+  (`intro_prompt`, `outro_prompt`) is sent to ElevenLabs, which composes `composed_music_ms`
+  of instrumental music (3 to 600 seconds) with the same `ELEVENLABS_API_KEY` as the voices.
+  Music generation is billed to your ElevenLabs account; the music is saved to
+  `output/<name>/music/` and reused while the prompt and length stay the same.
 - Paths are relative to the folder you run `nn` in, in any format FFmpeg reads.
 - The intro and outro fade in and out (`fade_in_ms`, `fade_out_ms`) and are played at
   `music_volume_db` dB, the transition at `transition_volume_db` dB, from the level of their
   files. The voices are normalized on their own, so the music does not change their level.
+- The intro is part of the first MP3 chapter, a transition of the chapter it opens, and the
+  outro of the last chapter.
 - `nn generate` checks that the files exist before it reads any source or calls any model.
+
+The same settings are options of `nn generate`. Each one replaces the same key of the
+configuration, and a file still comes before a prompt (a configured `intro` file plays even
+with `--intro-prompt`):
+
+```
+nn generate --name <name> <url|file> --intro music/intro.mp3 --outro-prompt "Calm lo-fi piano"
+```
+
+`--intro`, `--outro`, `--intro-prompt`, `--outro-prompt` and `--section-transition` are
+available; `nn init --set audio.intro_prompt="Upbeat synth jingle"` saves one to the
+configuration.
 
 ## Want to edit the generated script?
 
@@ -244,8 +274,9 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [x] Use the images and videos of the articles: a Media describer turns them into text for the team.
+- [x] Export publish-ready MP3s, with the show notes and chapters as ID3 tags (`nn generate --format mp3`).
 - [ ] Describe the figures of PDFs, and give videos to the models that take them whole (Gemini).
-- [x] Add music and sound effects options: intro and outro music and section transitions
+- [x] Add music and sound effects options: intro and outro music (files or ElevenLabs Music prompts) and section transitions
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)
 
 ## Contributing

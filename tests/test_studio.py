@@ -3,11 +3,13 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from mutagen.id3 import ID3
 from pydub import AudioSegment
 
 from neuralnoise.llm import AnyLLMConfig
 from neuralnoise.models import (
     DEFAULT_LLM_MODEL,
+    AudioSettings,
     LLMSettings,
     PodcastScript,
     SharedContext,
@@ -231,11 +233,17 @@ def test_generate_podcast_from_script(
     ]
     assert spoken[0][2].name.startswith("9_1_")
     assert len(podcast) == 2500
+    sections = studio.record_sections(script)
+    assert [len(section) for section in sections] == [1500, 1000]
 
 
 class FakeStudio:
+    # The real mixing, on the fake recordings below.
+    mix = PodcastStudio.mix
+
     def __init__(self, work_dir: Path, config: StudioConfig) -> None:
         self.work_dir = work_dir
+        self.config = config
         self.generated: list[str] = []
 
     def generate_script(self, content: str) -> dict[str, Any]:
@@ -246,8 +254,8 @@ class FakeStudio:
             "messages": None,
         }
 
-    def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
-        return AudioSegment.silent(duration=10)
+    def record_sections(self, script: dict[str, Any]) -> list[AudioSegment]:
+        return [AudioSegment.silent(duration=1000), AudioSegment.silent(duration=2000)]
 
 
 @pytest.fixture
@@ -286,3 +294,72 @@ def test_generate_episode_exports_audio_from_cached_script(
 
     assert podcast is not None
     assert (output_dir / "output.wav").exists()
+
+
+@pytest.mark.usefixtures("fake_studio")
+def test_generate_episode_tags_the_mp3_with_the_show_notes(
+    tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    output_dir = tmp_path / "output" / "ep"
+    output_dir.mkdir(parents=True)
+    notes = NOTES.model_copy(update={"chapters": ["Intro", "Deep dive", "Unused"]})
+    script = {"sections": {}, "show_notes": notes.model_dump()}
+    (output_dir / "script.json").write_text(json.dumps(script))
+
+    generate_podcast_episode("ep", "content", config=studio_config, format="mp3")
+
+    tags = ID3(output_dir / "output.mp3")
+    assert tags.version == (2, 3, 0)
+    assert tags["TIT2"].text == ["Episode"]
+    assert tags.getall("COMM")[0].text == ["About it."]
+    chapters = [
+        (chap.sub_frames["TIT2"].text[0], chap.start_time, chap.end_time)
+        for chap in sorted(tags.getall("CHAP"), key=lambda chap: chap.start_time)
+    ]
+    assert chapters == [("Intro", 0, 1000), ("Deep dive", 1000, 3000)]
+    assert tags.getall("CTOC")[0].child_element_ids == ["chp1", "chp2"]
+
+
+@pytest.mark.usefixtures("fake_studio")
+def test_mp3_chapters_include_the_music(
+    tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    output_dir = tmp_path / "output" / "ep"
+    output_dir.mkdir(parents=True)
+    notes = NOTES.model_copy(update={"chapters": ["Intro", "Deep dive"]})
+    script = {"sections": {}, "show_notes": notes.model_dump()}
+    (output_dir / "script.json").write_text(json.dumps(script))
+    for name, duration in (("intro", 500), ("outro", 700), ("sting", 200)):
+        AudioSegment.silent(duration=duration).export(tmp_path / f"{name}.wav", "wav")
+    studio_config.audio = AudioSettings(
+        intro=Path("intro.wav"),
+        outro=Path("outro.wav"),
+        section_transition=Path("sting.wav"),
+    )
+
+    podcast = generate_podcast_episode(
+        "ep", "content", config=studio_config, format="mp3"
+    )
+
+    assert podcast is not None
+    assert len(podcast) == 500 + 1000 + 200 + 2000 + 700
+    chapters = sorted(
+        (chap.start_time, chap.end_time)
+        for chap in ID3(output_dir / "output.mp3").getall("CHAP")
+    )
+    assert chapters == [(0, 1500), (1500, 4400)]
+
+
+@pytest.mark.usefixtures("fake_studio")
+def test_generate_episode_leaves_an_mp3_without_show_notes_untagged(
+    tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    output_dir = tmp_path / "output" / "ep"
+    output_dir.mkdir(parents=True)
+    (output_dir / "script.json").write_text('{"sections": {}}')
+
+    generate_podcast_episode("ep", "content", config=studio_config, format="ogg")
+    generate_podcast_episode("ep", "content", config=studio_config, format="mp3")
+
+    assert (output_dir / "output.ogg").exists()
+    assert "TIT2" not in ID3(output_dir / "output.mp3")

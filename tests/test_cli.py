@@ -64,6 +64,22 @@ def test_list_shows_episodes(in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "broken" not in result.output
 
 
+def test_list_finds_every_format(
+    in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for extension in ("wav", "mp3", "ogg"):
+        episode = in_tmp_dir / "output" / f"ep-{extension}"
+        episode.mkdir(parents=True)
+        (episode / f"output.{extension}").write_bytes(b"")
+    monkeypatch.setattr(cli, "get_audio_length", lambda path: 60.0)
+
+    result = runner.invoke(cli.app, ["list"])
+
+    for extension in ("wav", "mp3", "ogg"):
+        assert f"output.{extension}" in result.output
+    assert "No audio file" not in result.output
+
+
 def test_list_with_only_invalid_audio(
     in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,10 +116,12 @@ def test_generate_reports_unreadable_sources() -> None:
 def test_generate_extracts_then_reuses_content(
     in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls: list[tuple[str, str, Path, bool]] = []
+    calls: list[tuple[str, str, StudioConfig, str, bool]] = []
 
-    def fake_generate(name: str, content: str, config: Path, only_script: bool) -> None:
-        calls.append((name, content, config, only_script))
+    def fake_generate(
+        name: str, content: str, config: StudioConfig, format: str, only_script: bool
+    ) -> None:
+        calls.append((name, content, config, format, only_script))
 
     monkeypatch.setattr(cli, "extract_content", lambda inputs: f"from {inputs}")
     monkeypatch.setattr(
@@ -114,16 +132,32 @@ def test_generate_extracts_then_reuses_content(
     first = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
     assert first.exit_code == 0, first.output
     second = runner.invoke(
-        cli.app, ["generate", "--name", "ep", "--only-script", "b.txt"]
+        cli.app,
+        ["generate", "--name", "ep", "--only-script", "--format", "mp3", "b.txt"],
     )
     assert second.exit_code == 0, second.output
 
     content = "from ['a.txt'], with neuralnoise.json"
     assert (in_tmp_dir / "output" / "ep" / "content.md").read_text() == content
+    config = load(in_tmp_dir / "neuralnoise.json")
     assert calls == [
-        ("ep", content, Path("neuralnoise.json"), False),
-        ("ep", content, Path("neuralnoise.json"), True),
+        ("ep", content, config, "wav", False),
+        ("ep", content, config, "mp3", True),
     ]
+    assert config.audio is None
+
+
+@pytest.mark.usefixtures("config_file")
+def test_generate_rejects_unknown_formats(monkeypatch: pytest.MonkeyPatch) -> None:
+    generate = MagicMock()
+    monkeypatch.setattr(cli, "generate_podcast_episode", generate)
+
+    result = runner.invoke(
+        cli.app, ["generate", "--name", "ep", "--format", "flac", "a.txt"]
+    )
+
+    assert result.exit_code == 2
+    generate.assert_not_called()
 
 
 @pytest.mark.usefixtures("config_file")
@@ -164,6 +198,44 @@ def test_generate_fails_fast_on_missing_audio_files(
 
     assert result.exit_code == 1
     assert "Audio files not found: music/intro.mp3" in result.output
+    extract.assert_not_called()
+
+
+def test_generate_music_options_override_the_config(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generate = MagicMock()
+    monkeypatch.setattr(cli, "extract_content", lambda inputs: "content")
+    monkeypatch.setattr(cli, "describe_media", lambda content, config: content)
+    monkeypatch.setattr(cli, "generate_podcast_episode", generate)
+    config = load(config_file).model_dump(mode="json")
+    config["audio"] = {"outro_prompt": "Piano", "music_volume_db": -12}
+    config_file.write_text(json.dumps(config))
+    (config_file.parent / "outro.wav").write_bytes(b"")
+
+    options = ["--intro-prompt", "Synth jingle", "--outro", "outro.wav"]
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt", *options])
+
+    assert result.exit_code == 0, result.output
+    audio = generate.call_args.kwargs["config"].audio
+    assert audio.intro_prompt == "Synth jingle"
+    assert audio.outro == Path("outro.wav")
+    assert audio.outro_prompt == "Piano"
+    assert audio.music_volume_db == -12
+
+
+def test_generate_fails_fast_on_a_missing_music_option(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extract = MagicMock()
+    monkeypatch.setattr(cli, "extract_content", extract)
+
+    result = runner.invoke(
+        cli.app, ["generate", "--name", "ep", "a.txt", "--intro", "intro.mp3"]
+    )
+
+    assert result.exit_code == 1
+    assert "Audio files not found: intro.mp3" in result.output
     extract.assert_not_called()
 
 

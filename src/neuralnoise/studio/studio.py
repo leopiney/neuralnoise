@@ -24,6 +24,11 @@ from neuralnoise.studio.audio import load_show_audio
 from neuralnoise.tts import generate_audio_segment
 
 
+def join_sections(sections: list[AudioSegment]) -> AudioSegment:
+    """Join the recordings of the sections into one normalized episode."""
+    return normalize(sum(sections, AudioSegment.empty()))
+
+
 def load_config(config: StudioConfig | str | Path) -> StudioConfig:
     """Return ``config``, reading it first if it is the path to a JSON file."""
     if isinstance(config, StudioConfig):
@@ -94,8 +99,9 @@ class PodcastStudio:
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.config = config
-        # Read the music first: a missing file fails before any LLM or TTS call.
-        self.show_audio = load_show_audio(config.audio)
+        # A missing music file fails here, before any LLM or TTS call.
+        if config.audio:
+            config.audio.check_files()
         self.prompt_manager = create_prompt_manager(config)
         self.agents_manager = AgentsManager(
             config=model_configs(config.llm),
@@ -125,33 +131,45 @@ class PodcastStudio:
         }
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
-        """Generate the podcast audio from the script using TTS, with the music and
-        transitions of the ``audio`` configuration."""
+        """Generate the podcast audio from the script using TTS."""
+        episode, _ = self.mix(self.record_sections(script))
+        return episode
+
+    def mix(self, sections: list[AudioSegment]) -> tuple[AudioSegment, list[int]]:
+        """The episode from the recordings of its sections, with the music of the
+        ``audio`` configuration, and the length of the chapter of each section.
+
+        The voices are normalized before the music goes in, so they sound the same
+        with or without it.
+        """
+        show_audio = load_show_audio(self.config.audio, self.work_dir / "music")
+        lengths = [len(section) for section in sections]
+        episode = show_audio.mix(join_sections(sections), lengths)
+        return episode, show_audio.chapter_lengths(lengths)
+
+    def record_sections(self, script: dict[str, Any]) -> list[AudioSegment]:
+        """Voice the script with TTS: one recording per section, in order, so the
+        chapters of the episode can start where their section does."""
         temp_dir = self.work_dir / "segments"
         temp_dir.mkdir(exist_ok=True)
 
         sections = script["sections"]
+        section_ids = sorted(sections, key=int)
         segments = [
             (section_id, segment)
-            for section_id in sorted(sections, key=int)
+            for section_id in section_ids
             for segment in sections[section_id].get("segments", [])
         ]
 
-        podcast = AudioSegment.empty()
-        section_starts: list[int] = []
-        previous_section = None
+        recordings = {section_id: AudioSegment.empty() for section_id in section_ids}
         for section_id, segment in tqdm(segments, desc="Generating audio segments"):
-            if previous_section not in (None, section_id):
-                section_starts.append(len(podcast))
-            previous_section = section_id
             speaker = self.config.speakers[segment["speaker"]]
             text = segment["content"].replace("¡", "").replace("¿", "")
             content_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
             segment_path = temp_dir / f"{section_id}_{segment['id']}_{content_hash}.mp3"
-            podcast += generate_audio_segment(text, speaker, output_path=segment_path)
+            audio = generate_audio_segment(text, speaker, output_path=segment_path)
             if blank_duration := segment.get("blank_duration"):
-                podcast += AudioSegment.silent(duration=blank_duration * 1000)
+                audio += AudioSegment.silent(duration=blank_duration * 1000)
+            recordings[section_id] += audio
 
-        # Normalized before the music goes in, so the voices sound the same with
-        # or without it.
-        return self.show_audio.mix(normalize(podcast), section_starts)
+        return list(recordings.values())

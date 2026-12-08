@@ -39,6 +39,7 @@ dependencies = [
     "fast-depends>=3.0.8,<4",
     "firecrawl-py>=4.59.0",
     "httpx>=0.29.0",
+    "mutagen>=1.48.1",
     "openai>=3.61.0",
     "pillow>=13.0.0",
     "pydantic>=2.14.4",
@@ -123,6 +124,12 @@ strict = true
 files = ["src", "tests"]
 # Some third-party dependencies (pydub, pymupdf4llm) ship no type stubs.
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# mutagen ships py.typed but leaves most of its functions unannotated, so it is read as
+# untyped (Any), like pydub.
+module = ["mutagen", "mutagen.*"]
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

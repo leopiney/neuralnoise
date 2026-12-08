@@ -6,6 +6,9 @@ from pydantic import BaseModel, Field
 DEFAULT_LLM_MODEL = "openai:gpt-6.1-terra"
 DEFAULT_VOICE_MODEL = "eleven_v4"
 
+AudioFormat = Literal["wav", "mp3", "ogg"]
+AUDIO_FORMATS: tuple[AudioFormat, ...] = ("wav", "mp3", "ogg")
+
 
 class VoiceSettings(BaseModel):
     """ElevenLabs voice settings. A setting left out is not sent, so the voice keeps
@@ -67,13 +70,30 @@ class LLMSettings(BaseModel):
 
 class AudioSettings(BaseModel):
     """Music and sound effects mixed around the voices. Paths are read relative to
-    the folder ``nn`` runs in, in any format FFmpeg reads."""
+    the folder ``nn`` runs in, in any format FFmpeg reads. A file takes precedence
+    over a prompt."""
 
     intro: Path | None = Field(
         default=None, description="Music played before the first line"
     )
     outro: Path | None = Field(
         default=None, description="Music played after the last line"
+    )
+    intro_prompt: str | None = Field(
+        default=None,
+        description="Description of the intro music for the ElevenLabs Music API to "
+        "compose, when `intro` is not set",
+    )
+    outro_prompt: str | None = Field(
+        default=None,
+        description="Description of the outro music for the ElevenLabs Music API to "
+        "compose, when `outro` is not set",
+    )
+    composed_music_ms: int = Field(
+        default=10_000,
+        ge=3000,
+        le=600_000,
+        description="Length of the music composed from a prompt",
     )
     section_transition: Path | None = Field(
         default=None, description="Stinger played between two sections"

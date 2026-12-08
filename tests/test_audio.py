@@ -1,5 +1,6 @@
 """Music and transitions mixed around the voices, with tone files that pydub
-generates in the test, so no TTS call or network is needed."""
+generates in the test standing in for the music files, the voices and the music
+the ElevenLabs Music API composes, so no network is needed."""
 
 import re
 from pathlib import Path
@@ -9,6 +10,7 @@ from pydub import AudioSegment
 from pydub.generators import Sine
 
 from neuralnoise.models import AudioSettings, Speaker, StudioConfig
+from neuralnoise.studio import audio as audio_module
 from neuralnoise.studio import studio as studio_module
 from neuralnoise.studio.audio import ShowAudio, load_show_audio
 from neuralnoise.studio.studio import PodcastStudio
@@ -103,7 +105,7 @@ def test_transition_only(tmp_path: Path, studio_config: StudioConfig) -> None:
 def test_fades_longer_than_the_clip(tmp_path: Path) -> None:
     settings = AudioSettings(intro=tone(tmp_path / "intro.wav", 440, 200))
 
-    show_audio = load_show_audio(settings)
+    show_audio = load_show_audio(settings, tmp_path / "music")
 
     assert show_audio.intro is not None
     assert len(show_audio.intro) == 200
@@ -126,4 +128,61 @@ def test_missing_files_fail_before_any_tts_call(
 
 
 def test_empty_show_audio_keeps_the_voices() -> None:
-    assert ShowAudio().mix(VOICE, [500]) == VOICE
+    assert ShowAudio().mix(VOICE, [500, 500]) == VOICE
+    assert ShowAudio().chapter_lengths([500, 500]) == [500, 500]
+
+
+def test_transitions_skip_sections_without_audio() -> None:
+    show_audio = ShowAudio(transition=AudioSegment.silent(duration=100))
+    lengths = [0, 400, 0, 600]
+
+    assert len(show_audio.mix(VOICE, lengths)) == 1100
+    assert show_audio.chapter_lengths(lengths) == [0, 400, 0, 700]
+
+
+@pytest.fixture
+def composer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """The prompts sent to a fake ElevenLabs Music API, which composes a tone."""
+    prompts: list[str] = []
+
+    def compose(prompt: str, length_ms: int) -> bytes:
+        prompts.append(prompt)
+        path = tone(tmp_path / "composed.wav", 330, length_ms)
+        return path.read_bytes()
+
+    monkeypatch.setattr(audio_module, "compose_music", compose)
+    return prompts
+
+
+def test_music_composed_from_prompts(
+    tmp_path: Path, studio_config: StudioConfig, composer: list[str]
+) -> None:
+    voices = record(tmp_path, studio_config)
+    studio_config.audio = AudioSettings(
+        intro_prompt="Upbeat synth jingle",
+        outro_prompt="Calm piano outro",
+        composed_music_ms=3000,
+    )
+
+    podcast = record(tmp_path, studio_config)
+    record(tmp_path, studio_config)
+
+    # Composed once per prompt: the second run reads the cached music.
+    assert composer == ["Upbeat synth jingle", "Calm piano outro"]
+    assert len(podcast) == len(voices) + 6000
+    assert podcast[:50].dBFS < podcast[1500:2000].dBFS - 20
+
+
+def test_a_file_takes_precedence_over_a_prompt(
+    tmp_path: Path, studio_config: StudioConfig, composer: list[str]
+) -> None:
+    voices = record(tmp_path, studio_config)
+    studio_config.audio = AudioSettings(
+        intro=tone(tmp_path / "intro.wav", 440, 2000),
+        intro_prompt="Upbeat synth jingle",
+    )
+
+    podcast = record(tmp_path, studio_config)
+
+    assert composer == []
+    assert len(podcast) == len(voices) + 2000
