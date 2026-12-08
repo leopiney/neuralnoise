@@ -36,6 +36,9 @@ def list_voices(search: str | None = None) -> list[Voice]:
 class ElevenLabsProvider:
     audio_format = "mp3"
 
+    def check(self) -> None:
+        """The SDK is a dependency, and a missing API key fails on the first line."""
+
     def synthesize(self, content: str, settings: ElevenLabsSpeakerSettings) -> bytes:
         # Imported here: the elevenlabs client takes about two seconds to import.
         from elevenlabs import VoiceSettings

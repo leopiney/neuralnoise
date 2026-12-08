@@ -1,17 +1,16 @@
-"""Text to speech, with a mocked ElevenLabs client standing in for the service and a
-fake ``piper_tts`` module standing in for the Piper engine."""
+"""Text to speech, with a mocked ElevenLabs client standing in for the service and
+fake ``kokoro``, ``qwen_tts`` and ``torch`` modules and a fake Hugging Face Hub
+(``conftest.py``) standing in for the local engines."""
 
 import json
 import sys
-import types
-import wave
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 from unittest.mock import MagicMock
 
 import elevenlabs.client
 import pytest
+from fakes import FakeHub, FakeKokoro, FakeQwen, local_config
 from pydantic import ValidationError
 from pydub import AudioSegment
 
@@ -19,7 +18,6 @@ from neuralnoise import tts
 from neuralnoise.models import ElevenLabsSpeakerSettings, Speaker, StudioConfig
 from neuralnoise.studio.generate import generate_podcast_episode
 from neuralnoise.tts.elevenlabs import MAX_RETRIES, ElevenLabsProvider
-from neuralnoise.tts.piper import load_voice
 
 
 def speaker(**settings: Any) -> Speaker:
@@ -97,7 +95,10 @@ def test_generate_audio_segment_is_cached(
     assert tts.generate_audio_segment("Hi", speaker(), output) is silence
     tts.generate_audio_segment("Hi", speaker(), output)
 
-    assert (tmp_path / "segment.mp3").read_bytes() == b"mp3"
+    [cached] = tmp_path.iterdir()
+    assert cached.name.startswith("segment_elevenlabs_")
+    assert cached.suffix == ".mp3"
+    assert cached.read_bytes() == b"mp3"
     client.return_value.text_to_speech.convert.assert_called_once()
 
 
@@ -121,93 +122,56 @@ def test_list_voices(client: MagicMock) -> None:
     )
 
 
-class FakePiperVoice:
-    """Speaks every text as 0.1 s of silence, and records how it was asked."""
-
-    loaded: ClassVar[list[Path]] = []
-    calls: ClassVar[list[tuple[str, Any]]] = []
-
-    @classmethod
-    def load(cls, model_path: Path) -> "FakePiperVoice":
-        cls.loaded.append(model_path)
-        return cls()
-
-    def synthesize_wav(
-        self, text: str, wav_file: wave.Wave_write, syn_config: Any
-    ) -> None:
-        self.calls.append((text, syn_config))
-        wav_file.setframerate(22050)
-        wav_file.setsampwidth(2)
-        wav_file.setnchannels(1)
-        wav_file.writeframes(b"\0\0" * 2205)
-
-
-@pytest.fixture
-def piper(monkeypatch: pytest.MonkeyPatch) -> Iterator[type[FakePiperVoice]]:
-    module = types.ModuleType("piper_tts")
-    module.PiperVoice = FakePiperVoice  # type: ignore[attr-defined]
-    module.SynthesisConfig = lambda **kwargs: kwargs  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "piper_tts", module)
-    monkeypatch.setattr(FakePiperVoice, "loaded", [])
-    monkeypatch.setattr(FakePiperVoice, "calls", [])
-    load_voice.cache_clear()
-    yield FakePiperVoice
-    load_voice.cache_clear()
-
-
-def piper_speaker(**settings: Any) -> Speaker:
-    return speaker(provider="piper", model_path="voices/en.onnx", **settings)
-
-
-def test_piper_speech_is_a_cached_wav(
-    piper: type[FakePiperVoice], tmp_path: Path
-) -> None:
-    voice = piper_speaker(speaker_id=2, length_scale=1.2)
-
-    first = tts.generate_audio_segment("Hi", voice, tmp_path / "1")
-    tts.generate_audio_segment("Hi", voice, tmp_path / "1")
-    tts.generate_audio_segment("Bye", voice, tmp_path / "2")
-
-    assert len(first) == 100
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["1.wav", "2.wav"]
-    # The model loads once, and each text is spoken once.
-    assert piper.loaded == [Path("voices/en.onnx")]
-    assert piper.calls == [
-        ("Hi", {"speaker_id": 2, "length_scale": 1.2}),
-        ("Bye", {"speaker_id": 2, "length_scale": 1.2}),
-    ]
-
-
-def test_piper_without_the_extra_names_the_install_command(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setitem(sys.modules, "piper_tts", None)
-    load_voice.cache_clear()
-
-    with pytest.raises(ImportError, match=r"pip install 'neuralnoise\[piper\]'"):
-        tts.generate_audio_segment("Hi", piper_speaker(), tmp_path / "1")
-
-
-def test_piper_settings_need_a_model() -> None:
-    with pytest.raises(ValidationError, match="model_path"):
-        speaker(provider="piper")
-
-
-def test_episode_with_piper_needs_no_elevenlabs_key(
-    piper: type[FakePiperVoice],
+def test_segment_cache_key_has_provider_model_and_voice(
+    kokoro: FakeKokoro,
     client: MagicMock,
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    studio_config: StudioConfig,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
-    monkeypatch.chdir(tmp_path)
-    config = studio_config.model_dump()
-    for name in ("speaker1", "speaker2"):
-        config["speakers"][name]["settings"] = {
-            "provider": "piper",
-            "model_path": f"{name}.onnx",
-        }
+    silence = AudioSegment.silent(duration=100)
+    monkeypatch.setattr(AudioSegment, "from_file", lambda _path, format: silence)
+
+    def record(**settings: Any) -> None:
+        tts.generate_audio_segment("Hi", speaker(**settings), tmp_path / "1_1_abc")
+
+    record(provider="kokoro", voice="af_heart")
+    record(provider="kokoro", voice="af_heart", device="cpu")  # Same audio.
+    record(provider="kokoro", voice="am_michael")
+    record()
+    record(voice_id="voice-2")
+
+    names = sorted(path.name for path in tmp_path.iterdir() if path.is_file())
+    assert len(names) == 4
+    assert [name.split("_")[3] for name in names] == [
+        "elevenlabs",
+        "elevenlabs",
+        "kokoro",
+        "kokoro",
+    ]
+    assert len(kokoro.spoken) == 2
+    assert client.return_value.text_to_speech.convert.call_count == 2
+
+
+def test_cached_elevenlabs_mp3_clips_are_still_used(
+    tmp_path: Path, client: MagicMock
+) -> None:
+    legacy = tmp_path / "1_1_abc.mp3"
+    AudioSegment.silent(duration=300).export(legacy, format="mp3")
+
+    audio = tts.generate_audio_segment("Hi", speaker(), tmp_path / "1_1_abc")
+
+    assert 250 < len(audio) < 400
+    client.return_value.text_to_speech.convert.assert_not_called()
+    assert not legacy.exists()
+    assert tts.segment_path(tmp_path / "1_1_abc", speaker().settings).exists()
+
+
+def test_list_voices_of_a_local_provider_can_be_searched(kokoro: FakeKokoro) -> None:
+    voices = tts.list_voices("heart", provider="kokoro")
+    assert voices == [tts.Voice("af_heart", "Heart", "American English", "female")]
+
+
+def episode_from_cached_script(config: StudioConfig, tmp_path: Path) -> AudioSegment:
     output_dir = tmp_path / "output" / "ep"
     output_dir.mkdir(parents=True)
     segments = [
@@ -217,12 +181,61 @@ def test_episode_with_piper_needs_no_elevenlabs_key(
     script = {"sections": {"1": {"segments": segments}}}
     (output_dir / "script.json").write_text(json.dumps(script))
 
-    podcast = generate_podcast_episode(
-        "ep", "content", config=StudioConfig.model_validate(config)
-    )
+    podcast = generate_podcast_episode("ep", "content", config=config)
 
     assert podcast is not None
-    assert len(podcast) == 200
     assert (output_dir / "output.wav").exists()
-    assert piper.loaded == [Path("speaker1.onnx"), Path("speaker2.onnx")]
+    for segment in (output_dir / "segments").iterdir():
+        assert len(AudioSegment.from_file(segment, format="wav")) == 100
+    return podcast
+
+
+@pytest.fixture
+def no_elevenlabs_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+
+@pytest.mark.usefixtures("no_elevenlabs_key")
+def test_episode_with_kokoro_needs_no_elevenlabs_key(
+    kokoro: FakeKokoro, client: MagicMock, tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    config = local_config(studio_config, "kokoro", voice="am_michael")
+
+    podcast = episode_from_cached_script(config, tmp_path)
+
+    assert len(podcast) == 200
+    assert [text for text, _, _ in kokoro.spoken] == ["Hi", "Hello"]
+    assert len(kokoro.models) == 1  # The model loads once.
     client.assert_not_called()
+
+
+@pytest.mark.usefixtures("no_elevenlabs_key")
+def test_episode_with_qwen_needs_no_elevenlabs_key(
+    qwen: FakeQwen, client: MagicMock, tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    config = local_config(studio_config, "qwen", voice="serena")
+
+    podcast = episode_from_cached_script(config, tmp_path)
+
+    assert len(podcast) == 200
+    assert [call["text"] for call in qwen.spoken] == ["Hi", "Hello"]
+    assert len(qwen.loaded) == 1
+    client.assert_not_called()
+
+
+@pytest.mark.usefixtures("no_elevenlabs_key")
+def test_episode_with_a_missing_extra_fails_before_any_segment(
+    monkeypatch: pytest.MonkeyPatch,
+    hub: FakeHub,
+    tmp_path: Path,
+    studio_config: StudioConfig,
+) -> None:
+    monkeypatch.setitem(sys.modules, "qwen_tts", None)
+    config = local_config(studio_config, "qwen")
+
+    with pytest.raises(tts.MissingExtraError, match=r"neuralnoise\[qwen\]"):
+        episode_from_cached_script(config, tmp_path)
+
+    assert not (tmp_path / "output" / "ep" / "segments").exists()
+    assert hub.downloads == []

@@ -4,7 +4,6 @@ import pytest
 
 from neuralnoise.wizard import (
     ELEVENLABS_API_KEY,
-    QUESTIONS,
     build_config,
     missing_api_keys,
     questions,
@@ -52,27 +51,72 @@ def test_save_api_key_appends_to_env_file(
     assert missing_api_keys(build_config({})) == []
 
 
-PIPER_HOST = {
-    "speakers.speaker1.settings.provider": "piper",
-    "speakers.speaker1.settings.model_path": "en.onnx",
-}
+def local_hosts(provider: str, *hosts: str) -> dict[str, str]:
+    return {f"speakers.{host}.settings.provider": provider for host in hosts}
 
 
+@pytest.mark.parametrize("provider", ["kokoro", "qwen"])
 def test_no_elevenlabs_key_when_no_speaker_uses_it(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-1")
+    one_local_host = build_config(local_hosts(provider, "speaker1"))
+    assert missing_api_keys(one_local_host) == [(ELEVENLABS_API_KEY,)]
+
+    both_local_hosts = build_config(local_hosts(provider, "speaker1", "speaker2"))
+    assert missing_api_keys(both_local_hosts) == []
+
+
+def test_composed_music_needs_the_elevenlabs_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "sk-1")
-    one_piper_host = build_config(PIPER_HOST)
-    assert missing_api_keys(one_piper_host) == [(ELEVENLABS_API_KEY,)]
+    answers = local_hosts("kokoro", "speaker1", "speaker2")
 
-    both_piper_hosts = build_config(
-        {**PIPER_HOST, **{k.replace("1", "2"): v for k, v in PIPER_HOST.items()}}
+    composed = build_config({**answers, "audio.intro_prompt": "Upbeat jingle"})
+    assert missing_api_keys(composed) == [(ELEVENLABS_API_KEY,)]
+
+    from_a_file = build_config(
+        {**answers, "audio.intro_prompt": "Jingle", "audio.intro": "intro.mp3"}
     )
-    assert missing_api_keys(both_piper_hosts) == []
+    assert missing_api_keys(from_a_file) == []
 
 
-def test_questions_skip_the_voice_id_of_other_providers() -> None:
-    assert questions({}) == list(QUESTIONS)
-    asked = [question.key for question in questions(PIPER_HOST)]
-    assert "speakers.speaker1.settings.voice_id" not in asked
-    assert "speakers.speaker2.settings.voice_id" in asked
+def test_questions_follow_the_host_provider() -> None:
+    def asked(answers: dict[str, str]) -> list[tuple[str, str | None]]:
+        return [
+            (question.key, question.provider)
+            for question in questions(answers)
+            if question.key.startswith("speakers.speaker1.settings")
+        ]
+
+    assert asked({}) == [
+        ("speakers.speaker1.settings.provider", None),
+        ("speakers.speaker1.settings.voice_id", "elevenlabs"),
+    ]
+    assert asked(local_hosts("qwen", "speaker1")) == [
+        ("speakers.speaker1.settings.voice", "qwen"),
+    ]
+    assert [q.key for q in questions(local_hosts("kokoro", "speaker1"))][-1] == (
+        "speakers.speaker2.settings.voice_id"
+    )
+
+
+@pytest.mark.parametrize(
+    ("provider", "voices"),
+    [("kokoro", ["am_michael", "af_heart"]), ("qwen", ["ryan", "serena"])],
+)
+def test_local_hosts_get_a_voice_each(provider: str, voices: list[str]) -> None:
+    config = build_config(local_hosts(provider, "speaker1", "speaker2"))
+
+    settings = [config.speakers[host].settings for host in ("speaker1", "speaker2")]
+    assert [s.provider for s in settings] == [provider, provider]
+    assert [s.model_dump()["voice"] for s in settings] == voices
+
+    chosen = build_config(
+        {
+            **local_hosts(provider, "speaker1"),
+            "speakers.speaker1.settings.voice": "chosen",
+        }
+    )
+    assert chosen.speakers["speaker1"].settings.model_dump()["voice"] == "chosen"

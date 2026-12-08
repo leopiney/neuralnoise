@@ -33,21 +33,61 @@ class ElevenLabsSpeakerSettings(BaseModel):
     voice_settings: VoiceSettings | None = None
 
 
-class PiperSpeakerSettings(BaseModel):
-    """A Piper voice, spoken offline on this machine. Needs ``neuralnoise[piper]``."""
+DEVICE_DESCRIPTION = (
+    "Torch device: auto (the GPU when there is one, else the CPU), cuda, cuda:1, "
+    "mps or cpu"
+)
 
-    provider: Literal["piper"]
-    model_path: Path = Field(
-        ...,
-        description="The voice's .onnx file, with its .onnx.json config beside it. "
-        "`python -m piper_tts.download_voices en_US-lessac-medium` downloads one",
+
+class KokoroSpeakerSettings(BaseModel):
+    """A Kokoro voice, spoken on this machine. Needs ``neuralnoise[kokoro]``; the
+    model downloads from the Hugging Face Hub on first use."""
+
+    provider: Literal["kokoro"]
+    voice: str = Field(
+        default="af_heart",
+        description="Kokoro voice. Its first letter is the language: a (American "
+        "English), b (British English), e, f, h, i, j, p or z. `nn voices --provider "
+        "kokoro` lists them",
     )
-    speaker_id: int | None = Field(
-        default=None, description="Speaker of a multi-speaker voice"
+    model_id: str = Field(
+        default="hexgrad/Kokoro-82M", description="Hugging Face Hub model ID"
     )
-    length_scale: float | None = Field(
-        default=None, gt=0.0, description="Pace: below 1 speaks faster, above 1 slower"
+    revision: str | None = Field(
+        default=None, description="Branch, tag or commit of the model; main if unset"
     )
+    speed: float = Field(default=1.0, gt=0.0, description="Below 1 speaks slower")
+    device: str = Field(default="auto", description=DEVICE_DESCRIPTION)
+
+
+class QwenSpeakerSettings(BaseModel):
+    """A Qwen3-TTS CustomVoice speaker, spoken on this machine. Needs
+    ``neuralnoise[qwen]``; the model downloads from the Hugging Face Hub on first use.
+    """
+
+    provider: Literal["qwen"]
+    voice: str = Field(
+        default="ryan",
+        description="Qwen3-TTS speaker: aiden, dylan, eric, ono_anna, ryan, serena, "
+        "sohee, uncle_fu or vivian. `nn voices --provider qwen` lists them",
+    )
+    model_id: str = Field(
+        default="Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        description="Hugging Face Hub model ID of a CustomVoice model, e.g. "
+        "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    )
+    revision: str | None = Field(
+        default=None, description="Branch, tag or commit of the model; main if unset"
+    )
+    language: str = Field(
+        default="auto",
+        description="Language of the lines (english, spanish...); auto detects it",
+    )
+    instruct: str | None = Field(
+        default=None,
+        description="How to speak, e.g. 'Calm and warm'. Only 1.7B models take it",
+    )
+    device: str = Field(default="auto", description=DEVICE_DESCRIPTION)
 
 
 def _provider(settings: Any) -> Any:
@@ -59,10 +99,12 @@ def _provider(settings: Any) -> Any:
 
 SpeakerSettings = Annotated[
     Annotated[ElevenLabsSpeakerSettings, Tag("elevenlabs")]
-    | Annotated[PiperSpeakerSettings, Tag("piper")],
+    | Annotated[KokoroSpeakerSettings, Tag("kokoro")]
+    | Annotated[QwenSpeakerSettings, Tag("qwen")],
     Discriminator(_provider),
 ]
-"""The voice of a speaker, by ``provider``. An unknown provider fails to load."""
+"""The voice of a speaker, by ``provider``: a type alias of a discriminated union, not
+a class. An unknown provider fails to load with the list of the valid ones."""
 
 
 class Speaker(BaseModel):

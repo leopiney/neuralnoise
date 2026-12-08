@@ -18,7 +18,7 @@ from neuralnoise.studio import (
     describe_media,
     generate_podcast_episode,
 )
-from neuralnoise.tts import list_voices
+from neuralnoise.tts import PROVIDERS, TTSSetupError, check_providers, list_voices
 from neuralnoise.utils import package_root
 from neuralnoise.wizard import (
     ELEVENLABS_API_KEY,
@@ -68,6 +68,13 @@ def _studio_config(config: Path, audio: dict[str, Any]) -> StudioConfig:
         studio_config.audio = AudioSettings.model_validate(
             {**current.model_dump(), **options}
         )
+    # Before the content is extracted, like the music files below: a missing TTS
+    # extra would otherwise fail only after the web scraping and the LLM calls.
+    try:
+        check_providers(studio_config.speakers.values())
+    except TTSSetupError as error:
+        typer.secho(str(error), fg=typer.colors.RED)
+        raise typer.Exit(1) from error
     if studio_config.audio:
         # Before the content is extracted: a missing music file would otherwise
         # fail only after the web scraping and the LLM calls.
@@ -198,13 +205,18 @@ def generate(  # noqa: PLR0913
             f.write(content)
 
     typer.secho(f"Generating podcast episode {name}", fg=typer.colors.GREEN)
-    generate_podcast_episode(
-        name,
-        content,
-        config=studio_config,
-        format=format,
-        only_script=only_script,
-    )
+    try:
+        generate_podcast_episode(
+            name,
+            content,
+            config=studio_config,
+            format=format,
+            only_script=only_script,
+        )
+    except TTSSetupError as error:
+        # A model that did not download, or a missing espeak-ng: say how to fix it.
+        typer.secho(str(error), fg=typer.colors.RED)
+        raise typer.Exit(1) from error
 
     typer.secho(
         f"Podcast generation complete. Output saved to {output_dir}",
@@ -272,15 +284,15 @@ def _in_terminal() -> bool:
 
 
 def _ask(answers: dict[str, str]) -> dict[str, str]:
-    """Ask the questions ``answers`` does not answer yet."""
+    """Ask the questions ``answers`` does not answer yet, one at a time: a host's
+    provider decides which voice question comes next."""
     defaults = default_config()
-    asked = {
-        question.key: typer.prompt(
-            question.text, default=str(get_value(defaults, question.key))
-        )
-        for question in questions(answers)
-    }
-    return {**asked, **answers}
+    answers = dict(answers)
+    while open_questions := questions(answers):
+        question = open_questions[0]
+        default = question.default or str(get_value(defaults, question.key))
+        answers[question.key] = typer.prompt(question.text, default=default)
+    return answers
 
 
 def _ask_api_keys(config: StudioConfig, interactive: bool) -> None:
@@ -325,7 +337,7 @@ def init(
         typer.Option(
             "--set",
             help="Answer a question up front, as key=value. Keys: "
-            + ", ".join(question.key for question in QUESTIONS)
+            + ", ".join(dict.fromkeys(question.key for question in QUESTIONS))
             + ", or any other key of the configuration.",
         ),
     ] = None,
@@ -385,17 +397,36 @@ def voices(
     search: Annotated[
         str | None, typer.Option(help="Only the voices whose name matches")
     ] = None,
+    provider: Annotated[
+        str,
+        typer.Option(help=f"TTS provider: {', '.join(PROVIDERS)}"),
+    ] = "elevenlabs",
+    model: Annotated[
+        str | None,
+        typer.Option(help="Hugging Face model ID of a local provider, if not its own"),
+    ] = None,
 ) -> None:
     """
-    List the ElevenLabs voices of your account, to pick the hosts' voice IDs.
+    List the voices of a TTS provider, to pick the hosts' voices: the ElevenLabs
+    voices of your account, or the voices of a local model (downloaded on first use).
     """
-    if not os.getenv(ELEVENLABS_API_KEY):
+    if provider not in PROVIDERS:
+        typer.secho(
+            f"Unknown provider {provider!r}: choose one of {', '.join(PROVIDERS)}.",
+            fg=typer.colors.RED,
+        )
+        raise typer.Exit(1)
+    if provider == "elevenlabs" and not os.getenv(ELEVENLABS_API_KEY):
         typer.secho(
             f"Set {ELEVENLABS_API_KEY} in {ENV_FILE} or the environment.",
             fg=typer.colors.RED,
         )
         raise typer.Exit(1)
-    rows = list_voices(search)
+    try:
+        rows = list_voices(search, provider, model)
+    except TTSSetupError as error:
+        typer.secho(str(error), fg=typer.colors.RED)
+        raise typer.Exit(1) from error
     if not rows:
         typer.echo("No voices found.")
         return

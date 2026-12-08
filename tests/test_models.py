@@ -5,7 +5,8 @@ from pydantic import ValidationError
 
 from neuralnoise.models import (
     ElevenLabsSpeakerSettings,
-    PiperSpeakerSettings,
+    KokoroSpeakerSettings,
+    QwenSpeakerSettings,
     SharedContext,
     Show,
     ShowNotes,
@@ -89,19 +90,40 @@ def test_speaker_settings_without_provider_are_elevenlabs() -> None:
     )
 
 
-def test_speaker_settings_pick_the_provider() -> None:
-    config = config_with_settings({"provider": "piper", "model_path": "en.onnx"})
+@pytest.mark.parametrize(
+    ("provider", "kind", "voice"),
+    [
+        ("kokoro", KokoroSpeakerSettings, "af_heart"),
+        ("qwen", QwenSpeakerSettings, "ryan"),
+    ],
+)
+def test_speaker_settings_pick_the_provider(
+    provider: str, kind: type[object], voice: str
+) -> None:
+    config = config_with_settings({"provider": provider})
     settings = speaker_settings(config, "speaker1")
-    assert isinstance(settings, PiperSpeakerSettings)
+    assert isinstance(settings, kind)
+    values = settings.model_dump()  # type: ignore[attr-defined]
+    assert (values["voice"], values["device"]) == (voice, "auto")
     # It reloads from its own JSON.
     assert StudioConfig.model_validate_json(config.model_dump_json()) == config
+
+
+@pytest.mark.parametrize("provider", ["piper", "openai"])
+def test_unknown_provider_lists_the_valid_providers(provider: str) -> None:
+    with pytest.raises(ValidationError) as error:
+        config_with_settings({"provider": provider, "voice_id": "v1"})
+
+    message = str(error.value)
+    assert f"'{provider}'" in message
+    assert "'elevenlabs', 'kokoro', 'qwen'" in message
 
 
 @pytest.mark.parametrize(
     "settings",
     [
-        {"provider": "openai", "voice_id": "v1"},
-        {"provider": "piper", "model_path": "en.onnx", "length_scale": 0},
+        {"provider": "kokoro", "speed": 0},
+        {"provider": "elevenlabs"},
         "not settings",
     ],
 )

@@ -21,7 +21,7 @@ from neuralnoise.studio.agents.state import (
     MEDIA_DESCRIBER,
 )
 from neuralnoise.studio.audio import load_show_audio
-from neuralnoise.tts import generate_audio_segment
+from neuralnoise.tts import check_providers, generate_audio_segment
 
 
 def join_sections(sections: list[AudioSegment]) -> AudioSegment:
@@ -160,7 +160,8 @@ class PodcastStudio:
         chapters of the episode can start where their section does.
 
         Raises ``ValueError``, before any TTS call, when a segment's speaker is not
-        in the configuration."""
+        in the configuration, and ``TTSSetupError`` when a speaker's TTS engine is not
+        installed."""
         sections = script["sections"]
         section_ids = sorted(sections, key=int)
         segments = [
@@ -168,12 +169,16 @@ class PodcastStudio:
             for section_id in section_ids
             for segment in sections[section_id].get("segments", [])
         ]
-        if unknown := {s["speaker"] for _, s in segments} - set(self.config.speakers):
+        speakers_used = {s["speaker"] for _, s in segments}
+        if unknown := speakers_used - set(self.config.speakers):
             raise ValueError(
                 f"The script has lines for speakers {sorted(unknown)}, which are not "
                 f"in the configuration's speakers {list(self.config.speakers)}. Add "
                 "them, or fix or delete the episode's script.json."
             )
+
+        # Before the first line: a missing TTS extra would fail halfway otherwise.
+        check_providers(self.config.speakers[speaker] for speaker in speakers_used)
 
         temp_dir = self.work_dir / "segments"
         temp_dir.mkdir(exist_ok=True)
@@ -183,7 +188,7 @@ class PodcastStudio:
             speaker = self.config.speakers[segment["speaker"]]
             text = segment["content"].replace("¡", "").replace("¿", "")
             content_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
-            # The TTS provider adds the suffix of its audio format.
+            # The TTS layer adds the provider, the voice and the audio format.
             segment_path = temp_dir / f"{section_id}_{segment['id']}_{content_hash}"
             audio = generate_audio_segment(text, speaker, output_path=segment_path)
             if blank_duration := segment.get("blank_duration"):
