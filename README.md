@@ -119,6 +119,14 @@ The script is saved to `output/<name>/script.json` and the show notes written by
 producer to `output/<name>/show_notes.md`. Pass `--config <file>` to use another
 configuration, for example one per show.
 
+The episode is exported to `output/<name>/output.wav`. Pass `--format mp3` or `--format ogg`
+for another format. An MP3 is ready for podcast hosting: it carries the show notes as ID3 tags,
+with the title, the description (as the comment) and one chapter marker per section.
+
+```
+nn generate --name <name> --format mp3 <url|file>
+```
+
 ### Episode formats
 
 `show.format` picks how the episode is told; the planner, the writer, the editor and the
@@ -241,6 +249,7 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [x] Use the images and videos of the articles: a Media describer turns them into text for the team.
+- [x] Export publish-ready MP3s, with the show notes and chapters as ID3 tags (`nn generate --format mp3`).
 - [ ] Describe the figures of PDFs, and give videos to the models that take them whole (Gemini).
 - [ ] Add music and sound effects options
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)

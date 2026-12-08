@@ -23,6 +23,11 @@ from neuralnoise.studio.agents.state import (
 from neuralnoise.tts import generate_audio_segment
 
 
+def join_sections(sections: list[AudioSegment]) -> AudioSegment:
+    """Join the recordings of the sections into one normalized episode."""
+    return normalize(sum(sections, AudioSegment.empty()))
+
+
 def load_config(config: StudioConfig | str | Path) -> StudioConfig:
     """Return ``config``, reading it first if it is the path to a JSON file."""
     if isinstance(config, StudioConfig):
@@ -128,14 +133,20 @@ class PodcastStudio:
         }
 
     def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
-        """Generate the podcast audio from the script using TTS.
+        """Generate the podcast audio from the script using TTS."""
+        return join_sections(self.record_sections(script))
+
+    def record_sections(self, script: dict[str, Any]) -> list[AudioSegment]:
+        """Voice the script with TTS: one recording per section, in order, so the
+        chapters of the episode can start where their section does.
 
         Raises ``ValueError``, before any TTS call, when a segment's speaker is not
         in the configuration."""
         sections = script["sections"]
+        section_ids = sorted(sections, key=int)
         segments = [
             (section_id, segment)
-            for section_id in sorted(sections, key=int)
+            for section_id in section_ids
             for segment in sections[section_id].get("segments", [])
         ]
         if unknown := {s["speaker"] for _, s in segments} - set(self.config.speakers):
@@ -148,14 +159,15 @@ class PodcastStudio:
         temp_dir = self.work_dir / "segments"
         temp_dir.mkdir(exist_ok=True)
 
-        podcast = AudioSegment.empty()
+        recordings = {section_id: AudioSegment.empty() for section_id in section_ids}
         for section_id, segment in tqdm(segments, desc="Generating audio segments"):
             speaker = self.config.speakers[segment["speaker"]]
             text = segment["content"].replace("¡", "").replace("¿", "")
             content_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
             segment_path = temp_dir / f"{section_id}_{segment['id']}_{content_hash}.mp3"
-            podcast += generate_audio_segment(text, speaker, output_path=segment_path)
+            audio = generate_audio_segment(text, speaker, output_path=segment_path)
             if blank_duration := segment.get("blank_duration"):
-                podcast += AudioSegment.silent(duration=blank_duration * 1000)
+                audio += AudioSegment.silent(duration=blank_duration * 1000)
+            recordings[section_id] += audio
 
-        return normalize(podcast)
+        return list(recordings.values())

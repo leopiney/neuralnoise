@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from mutagen.id3 import ID3
 from pydub import AudioSegment
 
 from neuralnoise.llm import AnyLLMConfig
@@ -233,6 +234,8 @@ def test_generate_podcast_from_script(
     ]
     assert spoken[0][2].name.startswith("9_1_")
     assert len(podcast) == 2500
+    sections = studio.record_sections(script)
+    assert [len(section) for section in sections] == [1500, 1000]
 
 
 class FakeStudio:
@@ -248,8 +251,8 @@ class FakeStudio:
             "messages": None,
         }
 
-    def generate_podcast_from_script(self, script: dict[str, Any]) -> AudioSegment:
-        return AudioSegment.silent(duration=10)
+    def record_sections(self, script: dict[str, Any]) -> list[AudioSegment]:
+        return [AudioSegment.silent(duration=1000), AudioSegment.silent(duration=2000)]
 
 
 @pytest.fixture
@@ -388,3 +391,42 @@ def test_two_speaker_config_and_cached_script_keep_working(
     assert podcast is not None
     assert spoken == ["Zach", "Emily"]
     assert StudioConfig.model_validate(config).show.format == "conversation"
+
+
+@pytest.mark.usefixtures("fake_studio")
+def test_generate_episode_tags_the_mp3_with_the_show_notes(
+    tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    output_dir = tmp_path / "output" / "ep"
+    output_dir.mkdir(parents=True)
+    notes = NOTES.model_copy(update={"chapters": ["Intro", "Deep dive", "Unused"]})
+    script = {"sections": {}, "show_notes": notes.model_dump()}
+    (output_dir / "script.json").write_text(json.dumps(script))
+
+    generate_podcast_episode("ep", "content", config=studio_config, format="mp3")
+
+    tags = ID3(output_dir / "output.mp3")
+    assert tags.version == (2, 3, 0)
+    assert tags["TIT2"].text == ["Episode"]
+    assert tags.getall("COMM")[0].text == ["About it."]
+    chapters = [
+        (chap.sub_frames["TIT2"].text[0], chap.start_time, chap.end_time)
+        for chap in sorted(tags.getall("CHAP"), key=lambda chap: chap.start_time)
+    ]
+    assert chapters == [("Intro", 0, 1000), ("Deep dive", 1000, 3000)]
+    assert tags.getall("CTOC")[0].child_element_ids == ["chp1", "chp2"]
+
+
+@pytest.mark.usefixtures("fake_studio")
+def test_generate_episode_leaves_an_mp3_without_show_notes_untagged(
+    tmp_path: Path, studio_config: StudioConfig
+) -> None:
+    output_dir = tmp_path / "output" / "ep"
+    output_dir.mkdir(parents=True)
+    (output_dir / "script.json").write_text('{"sections": {}}')
+
+    generate_podcast_episode("ep", "content", config=studio_config, format="ogg")
+    generate_podcast_episode("ep", "content", config=studio_config, format="mp3")
+
+    assert (output_dir / "output.ogg").exists()
+    assert "TIT2" not in ID3(output_dir / "output.mp3")
