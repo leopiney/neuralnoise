@@ -1,32 +1,28 @@
 """Find and fetch the images and videos that Markdown content references.
 
 A web page keeps its images as Markdown images, and gets its videos as Markdown images
-at its end (see :func:`neuralnoise.extract.load_web_page`). :func:`fetch_media`
-downloads one and turns it into JPEG frames a vision model can read: one frame for an
-image, a few for an animation or a video. :func:`strip_media` drops the references.
+at its end (see :func:`neuralnoise.extract.load_web_page`). The figures of a PDF are
+Markdown images too, with the image itself in a ``data:`` URL (see
+:func:`neuralnoise.extract.load_pdf`). :func:`fetch_media` downloads or decodes one and
+turns it into JPEG frames a vision model can read: one frame for an image, a few for an
+animation or a video. :func:`strip_media` drops the references.
 """
 
 import asyncio
 import io
 import logging
-import re
 import subprocess
 import tempfile
-from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 from PIL import Image
 
+from neuralnoise.images import MIN_SIDE, decode_data_url, replace_media
+
 logger = logging.getLogger(__name__)
 
-# A Markdown image ![alt](url "title"): the alt text and the URL.
-MARKDOWN_IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*([^)\s]*)[^)]*\)")
-BLANK_LINES = re.compile(r"\n{3,}")
-
-# Shorter than this on one side: an icon, an avatar, a tracking pixel or a banner strip.
-MIN_SIDE = 120
 MAX_SIDE = 2048
 MAX_VIDEO_SIDE = 1280
 MAX_FRAMES = 6
@@ -38,15 +34,25 @@ FFMPEG_TIMEOUT = 120
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; neuralnoise)"}
 
 
-def replace_media(content: str, replacement: Callable[[re.Match[str]], str]) -> str:
-    """Replace each image and video reference of ``content`` with what
-    ``replacement`` returns for it, and close the gaps the removed ones leave."""
-    return BLANK_LINES.sub("\n\n", MARKDOWN_IMAGE.sub(replacement, content))
-
-
 def strip_media(content: str) -> str:
     """Remove the image and video references of ``content``."""
     return replace_media(content, lambda _: "")
+
+
+def is_embedded(url: str) -> bool:
+    """Whether ``url`` is a ``data:`` URL: the image itself, not where to get it."""
+    return url.startswith("data:")
+
+
+def strip_embedded_media(content: str) -> str:
+    """Remove the images ``content`` embeds as ``data:`` URLs: unread, they are only
+    base64 for the agents."""
+    return replace_media(content, lambda m: "" if is_embedded(m[2]) else m[0])
+
+
+def media_name(url: str) -> str:
+    """``url`` as the logs show it: a ``data:`` URL can be megabytes long."""
+    return "an embedded image" if is_embedded(url) else url
 
 
 async def download(url: str) -> tuple[bytes, str]:
@@ -143,8 +149,10 @@ def video_frames(data: bytes) -> list[bytes]:
 async def fetch_media(url: str) -> list[bytes]:
     """Download the image or video at ``url`` and return it as JPEG frames: one for an
     image, several for an animation or a video, none if it is not worth describing or
-    cannot be read."""
-    # Only web URLs: a local path here would send a file from disk to the model.
+    cannot be read. An image in a ``data:`` URL is read as is, without the network."""
+    if is_embedded(url):
+        return await asyncio.to_thread(image_frames, decode_data_url(url))
+    # Only web and data URLs: a local path here would send a file from disk to the model.
     if not url.startswith(("http://", "https://")):
         return []
     body, content_type = await download(url)

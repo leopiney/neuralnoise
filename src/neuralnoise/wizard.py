@@ -29,6 +29,7 @@ QUESTIONS = (
     Question("show.name", "Podcast name"),
     Question("show.about", "What is the show about?"),
     Question("show.language", "Language of the episodes"),
+    Question("show.format", "Episode format: conversation, interview or narrative"),
     Question("llm.model", "LLM for the agents, as provider:model"),
     Question("speakers.speaker1.name", "First host's name"),
     Question("speakers.speaker1.about", "About the first host"),

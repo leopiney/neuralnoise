@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Self
 
 import pytest
@@ -7,6 +8,8 @@ from ag2.config import ModelConfig, ModelProvider
 from ag2.context import ConversationContext
 from ag2.events import BaseEvent, BinaryInput, ModelMessage, ModelResponse, TextInput
 
+from neuralnoise import images, media
+from neuralnoise.extract import extract_content
 from neuralnoise.studio.agents import media_describer_agent
 from neuralnoise.studio.agents.media_describer_agent import MARKER, MediaDescriber
 
@@ -172,3 +175,22 @@ def test_content_without_media_is_left_alone() -> None:
     described, requests = describe("Just [text](https://x).", {})
     assert described == "Just [text](https://x)."
     assert requests == {}
+
+
+def test_pdf_figure_is_described_without_the_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(media_describer_agent, "fetch_media", media.fetch_media)
+    monkeypatch.setattr(media, "download", None)
+    pdf = Path(__file__).parent / "fixtures" / "figure.pdf"
+    content = extract_content(pdf)
+    (reference,) = images.MARKDOWN_IMAGE.finditer(content)
+    (frame,) = media.image_frames(images.decode_data_url(reference[2]))
+
+    described, requests = describe(content, {frame: "Revenue rises each quarter."})
+
+    assert '<figure type="image">\nRevenue rises each quarter.\n</figure>' in described
+    assert "data:" not in described
+    text = requests[frame][0].content
+    assert "Figure 1: Revenue per quarter." in text
+    assert "base64" not in text

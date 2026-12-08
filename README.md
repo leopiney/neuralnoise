@@ -20,6 +20,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 ## Features
 
 - 🔍 Content analysis, script generation, and content edition using [AG2](https://github.com/ag2ai/ag2) agents that hand the work off to each other
+- 🎭 Three episode formats: a two-host conversation, an interview with an expert, or a single-narrator story
 - 🧭 A Content curator that researches a topic on the web and picks the sources for you
 - 🖼️ A Media describer that looks at the images and short videos of the articles, so the episode also covers the charts, tables and demos the text leaves out
 - 💰 Sponsor breaks: a Sponsors agent writes an ad read that segues from the conversation
@@ -127,22 +128,47 @@ with the title, the description (as the comment) and one chapter marker per sect
 nn generate --name <name> --format mp3 <url|file>
 ```
 
+### Episode formats
+
+`show.format` picks how the episode is told; the planner, the writer, the editor and the
+Sponsors agent follow it:
+
+| Format | What it sounds like | Speakers |
+| --- | --- | --- |
+| `conversation` (default) | Two hosts talk the topic through, with quick reactions | At least two: the first leads, the second explains |
+| `interview` | The first speaker interviews the second, an expert who gives the long answers | At least two: interviewer, then guest |
+| `narrative` | A single narrator tells the topic as a story, like an audio documentary | One is enough: only the first speaker talks |
+
+```
+nn init --set show.format=narrative
+```
+
+A narrative show can list a single speaker under `speakers`. Before recording, a script whose
+lines name a speaker that is not in `speakers` stops with an error, so no voice is spent on it.
+Prompts copied with `nn init --prompts` keep each format's instructions in
+`<format-instructions format="...">` blocks; only the blocks of the show's format reach the
+agents.
+
 ### Images and videos
 
 A chart or a table often holds numbers the text of an article never spells out. For each web
-page, the Media describer looks at its images and short videos and replaces each one, in
-`output/<name>/content.md`, with a `<figure>` block that says what it shows; the rest of the
-team reads that as part of the content. It leaves out what is not part of the article: icons
-and banners by their size, and ads, logos and decorative pictures by what the model sees.
+page and PDF, the Media describer looks at its images and short videos (for a PDF, its figures:
+embedded images and drawn charts) and replaces each one, in `output/<name>/content.md`, with a
+`<figure>` block that says what it shows; the rest of the team reads that as part of the
+content. It leaves out what is not part of the article: icons and banners by their size, and
+ads, logos and decorative pictures by what the model sees.
 
-- It describes up to 10 images and videos per page, each up to 50 MB. A video is read as six
-  frames spread over it, so the model does not hear its sound.
+- It describes up to 10 images and videos per page or PDF, each up to 50 MB. A video is read as
+  six frames spread over it, so the model does not hear its sound.
 - Its model must accept images. It runs on the model of the `llm` section unless
   `agent_models` gives `MediaDescriberAgent` another one.
 - `"describe_media": false` in the configuration turns it off (`nn init --set
   describe_media=false`).
-- It reads images and videos from the web only: the figures of a PDF and local image files are
-  left out.
+- The figures of a PDF are rendered from the file at 150 DPI and reach the model without
+  temporary files or downloads. Each one is placed with the text of its page, often after it,
+  and one under 120 pixels on a side is left out.
+- Images and videos are read from the web and from PDFs: local image and video files are left
+  out.
 
 To change what the agents are told, `nn init --prompts` copies the default prompts to
 `prompts/` and points the configuration at them.
@@ -182,7 +208,7 @@ and `similarity_boost`; older models such as `eleven_multilingual_v2` also take 
 | Content summarizer | Reads the content once and writes its summary and its facts for the rest of the team |
 | Content analyzer | Finds the segments worth talking about |
 | Project manager | Plans the sections of the episode and decides when the script is done |
-| Script writer | Writes the dialogue of each section |
+| Script writer | Writes the dialogue (or the narration) of each section |
 | Script editor | Reviews each section and asks for changes |
 | Sponsors | When the config lists sponsors: writes a sponsor break after the introduction |
 | Post producer | Writes the show notes once the script is finished |
@@ -270,12 +296,13 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [ ] Add interactive ways of using NeuralNoise (Gradio/Colab/etc)
 - [x] Add local LLM provider. More generic LLM configuration: any provider through any-llm.
 - [ ] Add local TTS provider
-- [ ] Add podcast generation format options: interview, narrative, etc.
+- [x] Add podcast generation format options: conversation, interview and narrative.
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.
 - [x] Use the images and videos of the articles: a Media describer turns them into text for the team.
 - [x] Export publish-ready MP3s, with the show notes and chapters as ID3 tags (`nn generate --format mp3`).
-- [ ] Describe the figures of PDFs, and give videos to the models that take them whole (Gemini).
+- [x] Describe the figures of PDFs.
+- [ ] Give videos to the models that take them whole (Gemini).
 - [x] Add music and sound effects options: intro and outro music (files or ElevenLabs Music prompts) and section transitions
 - [ ] Real-time podcast generation with human and AI collaboration (🤔)
 

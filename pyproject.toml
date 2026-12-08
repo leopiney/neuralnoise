@@ -188,5 +188,5 @@ layers = [
     "cli",
     "studio | wizard",
     "extract | media | tts | prompt_manager | llm",
-    "models | utils",
+    "models | utils | images",
 ]

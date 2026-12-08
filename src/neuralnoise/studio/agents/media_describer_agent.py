@@ -13,12 +13,8 @@ from ag2.config import ModelConfig
 from ag2.events import ImageInput
 
 from neuralnoise.extract import VIDEO_LABEL
-from neuralnoise.media import (
-    MARKDOWN_IMAGE,
-    fetch_media,
-    replace_media,
-    strip_media,
-)
+from neuralnoise.images import MARKDOWN_IMAGE, replace_media
+from neuralnoise.media import fetch_media, media_name, strip_media
 from neuralnoise.studio.agents.state import MEDIA_DESCRIBER
 
 logger = logging.getLogger(__name__)
@@ -74,18 +70,19 @@ class MediaDescriber:
         """Return the ``<figure>`` block of one image or video, or nothing if it
         cannot be read or is not part of the content."""
         url = reference[2]
+        name = media_name(url)
         async with self._slots:
             frames = await fetch_media(url)
             if not frames:
                 return ""
-            logger.info("Describing %s", url)
+            logger.info("Describing %s", name)
             reply = await self.agent.ask(
                 _request(document, reference, len(frames)),
                 *(ImageInput(data=frame, media_type="image/jpeg") for frame in frames),
             )
         description = (reply.body or "").strip()
         if description.strip(".").upper() in ("", SKIP):
-            logger.info("Left out %s: not part of the content", url)
+            logger.info("Left out %s: not part of the content", name)
             return ""
         kind = "image" if len(frames) == 1 else "video"
         return f'<figure type="{kind}">\n{description}\n</figure>'

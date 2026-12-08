@@ -9,7 +9,7 @@ from pydub.effects import normalize
 from tqdm.auto import tqdm
 
 from neuralnoise.llm import AnyLLMConfig
-from neuralnoise.media import strip_media
+from neuralnoise.media import strip_embedded_media, strip_media
 from neuralnoise.models import LLMSettings, StudioConfig
 from neuralnoise.prompt_manager import PromptManager, PromptType
 from neuralnoise.studio.agents.agents_manager import AgentsManager
@@ -51,11 +51,17 @@ def model_configs(settings: LLMSettings) -> dict[str, AnyLLMConfig]:
 
 
 def create_prompt_manager(config: StudioConfig) -> PromptManager:
-    """Load the prompts with the show, speakers and sponsors of ``config``."""
+    """Load the prompts with the show, format, speakers and sponsors of ``config``.
+    ``host`` is the first speaker and ``guest`` the second, or the host again in a
+    show with a single speaker."""
     show, dump = config.show, config.model_dump(mode="json")
+    host, guest = [*config.speakers, *config.speakers][:2]
     return PromptManager(
         config.prompts_dir,
         language=show.language,
+        format=show.format,
+        host=host,
+        guest=guest,
         min_segments=show.min_segments,
         max_segments=show.max_segments,
         show=json.dumps(dump["show"], indent=2),
@@ -112,6 +118,8 @@ class PodcastStudio:
     def generate_script(self, content: str) -> dict[str, Any]:
         """Generate a podcast script with the agents and return the sections, the
         show notes and the conversation transcript."""
+        # Content that did not go through describe_media still embeds PDF figures.
+        content = strip_embedded_media(content)
         initial_message = self.prompt_manager.get_prompt(PromptType.USER_MESSAGE)
         result = self.agents_manager.run(content, initial_message)
 
@@ -149,10 +157,10 @@ class PodcastStudio:
 
     def record_sections(self, script: dict[str, Any]) -> list[AudioSegment]:
         """Voice the script with TTS: one recording per section, in order, so the
-        chapters of the episode can start where their section does."""
-        temp_dir = self.work_dir / "segments"
-        temp_dir.mkdir(exist_ok=True)
+        chapters of the episode can start where their section does.
 
+        Raises ``ValueError``, before any TTS call, when a segment's speaker is not
+        in the configuration."""
         sections = script["sections"]
         section_ids = sorted(sections, key=int)
         segments = [
@@ -160,6 +168,15 @@ class PodcastStudio:
             for section_id in section_ids
             for segment in sections[section_id].get("segments", [])
         ]
+        if unknown := {s["speaker"] for _, s in segments} - set(self.config.speakers):
+            raise ValueError(
+                f"The script has lines for speakers {sorted(unknown)}, which are not "
+                f"in the configuration's speakers {list(self.config.speakers)}. Add "
+                "them, or fix or delete the episode's script.json."
+            )
+
+        temp_dir = self.work_dir / "segments"
+        temp_dir.mkdir(exist_ok=True)
 
         recordings = {section_id: AudioSegment.empty() for section_id in section_ids}
         for section_id, segment in tqdm(segments, desc="Generating audio segments"):
