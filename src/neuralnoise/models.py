@@ -1,7 +1,7 @@
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Discriminator, Field, Tag, model_validator
 
 DEFAULT_LLM_MODEL = "openai:gpt-6.1-terra"
 DEFAULT_VOICE_MODEL = "eleven_v4"
@@ -21,18 +21,90 @@ class VoiceSettings(BaseModel):
     use_speaker_boost: bool | None = None
 
 
-class SpeakerSettings(BaseModel):
-    """An ElevenLabs voice."""
+class ElevenLabsSpeakerSettings(BaseModel):
+    """An ElevenLabs voice. The API key is read from ``ELEVENLABS_API_KEY``."""
 
-    voice_id: str
-
-    # The only provider; kept so a configuration for another one fails to load.
     provider: Literal["elevenlabs"] = "elevenlabs"
+    voice_id: str
     voice_model: str = Field(
         default=DEFAULT_VOICE_MODEL,
         description="ElevenLabs model ID: eleven_v4, eleven_v4_turbo, eleven_v3...",
     )
     voice_settings: VoiceSettings | None = None
+
+
+DEVICE_DESCRIPTION = (
+    "Torch device: auto (the GPU when there is one, else the CPU), cuda, cuda:1, "
+    "mps or cpu"
+)
+
+
+class KokoroSpeakerSettings(BaseModel):
+    """A Kokoro voice, spoken on this machine. Needs ``neuralnoise[kokoro]``; the
+    model downloads from the Hugging Face Hub on first use."""
+
+    provider: Literal["kokoro"]
+    voice: str = Field(
+        default="af_heart",
+        description="Kokoro voice. Its first letter is the language: a (American "
+        "English), b (British English), e, f, h, i, j, p or z. `nn voices --provider "
+        "kokoro` lists them",
+    )
+    model_id: str = Field(
+        default="hexgrad/Kokoro-82M", description="Hugging Face Hub model ID"
+    )
+    revision: str | None = Field(
+        default=None, description="Branch, tag or commit of the model; main if unset"
+    )
+    speed: float = Field(default=1.0, gt=0.0, description="Below 1 speaks slower")
+    device: str = Field(default="auto", description=DEVICE_DESCRIPTION)
+
+
+class QwenSpeakerSettings(BaseModel):
+    """A Qwen3-TTS CustomVoice speaker, spoken on this machine. Needs
+    ``neuralnoise[qwen]``; the model downloads from the Hugging Face Hub on first use.
+    """
+
+    provider: Literal["qwen"]
+    voice: str = Field(
+        default="ryan",
+        description="Qwen3-TTS speaker: aiden, dylan, eric, ono_anna, ryan, serena, "
+        "sohee, uncle_fu or vivian. `nn voices --provider qwen` lists them",
+    )
+    model_id: str = Field(
+        default="Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        description="Hugging Face Hub model ID of a CustomVoice model, e.g. "
+        "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    )
+    revision: str | None = Field(
+        default=None, description="Branch, tag or commit of the model; main if unset"
+    )
+    language: str = Field(
+        default="auto",
+        description="Language of the lines (english, spanish...); auto detects it",
+    )
+    instruct: str | None = Field(
+        default=None,
+        description="How to speak, e.g. 'Calm and warm'. Only 1.7B models take it",
+    )
+    device: str = Field(default="auto", description=DEVICE_DESCRIPTION)
+
+
+def _provider(settings: Any) -> Any:
+    # Configurations from before there were other providers leave it out.
+    if isinstance(settings, dict):
+        return settings.get("provider", "elevenlabs")
+    return getattr(settings, "provider", None)
+
+
+SpeakerSettings = Annotated[
+    Annotated[ElevenLabsSpeakerSettings, Tag("elevenlabs")]
+    | Annotated[KokoroSpeakerSettings, Tag("kokoro")]
+    | Annotated[QwenSpeakerSettings, Tag("qwen")],
+    Discriminator(_provider),
+]
+"""The voice of a speaker, by ``provider``: a type alias of a discriminated union, not
+a class. An unknown provider fails to load with the list of the valid ones."""
 
 
 class Speaker(BaseModel):

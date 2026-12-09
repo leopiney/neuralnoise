@@ -26,7 +26,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 - 💰 Sponsor breaks: a Sponsors agent writes an ad read that segues from the conversation
 - 📝 Show notes (title, description, chapters, key takeaways and tags) from a Post producer
 - 🔀 Any LLM: the agents' models are routed through [any-llm](https://github.com/mozilla-ai/any-llm), so they can run on OpenAI, Anthropic, Gemini, Ollama and dozens of other providers
-- 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api)
+- 📢 High-quality voice synthesis with [ElevenLabs](https://elevenlabs.io/api), or [on your own machine](#local-voices-kokoro-and-qwen3-tts) with Kokoro or Qwen3-TTS, free and without an API key
 - 🔉 Audio processing and manipulation with [pydub](https://github.com/jiaaro/pydub)
 - 🎵 [Intro and outro music](#music-and-sound-effects), from your files or composed by ElevenLabs from a description, and section transitions
 - 📜 Easy way to [manually edit parts of the script](#want-to-edit-the-generated-script) and regenerate the podcast
@@ -51,7 +51,7 @@ NeuralNoise is an AI-powered podcast studio that uses multiple AI agents working
 
 ## Objective
 
-The main objective of NeuralNoise is to create a Python package that simplifies the process of generating AI podcasts. It uses any LLM (through any-llm) for content analysis and script generation, and ElevenLabs for high-quality text-to-speech conversion.
+The main objective of NeuralNoise is to create a Python package that simplifies the process of generating AI podcasts. It uses any LLM (through any-llm) for content analysis and script generation, and ElevenLabs (or Kokoro and Qwen3-TTS, locally) for text-to-speech conversion.
 
 ## Installation
 
@@ -77,10 +77,12 @@ NeuralNoise needs Python 3.11 to 3.13 and [FFmpeg](https://ffmpeg.org/) (used to
    nn init
    ```
 
-   It asks about the show, the hosts, their ElevenLabs voices and the LLM, writes
-   `neuralnoise.json`, and asks for the API keys it needs (typed hidden, saved to `.env`):
-   `ELEVENLABS_API_KEY` and the key of your LLM's provider (`OPENAI_API_KEY` for the
-   default model). any-llm reads each provider's key from its usual environment variable;
+   It asks about the show, the LLM and the hosts: for each host, its voice provider
+   (`elevenlabs`, the default, or [`kokoro` or `qwen`](#local-voices-kokoro-and-qwen3-tts)
+   to run on your machine) and a voice of that provider. It writes `neuralnoise.json` and
+   asks for the API keys it needs (typed hidden, saved to `.env`): `ELEVENLABS_API_KEY`
+   when a host or the composed music uses ElevenLabs, and the key of your LLM's provider
+   (`OPENAI_API_KEY` for the default model). any-llm reads each provider's key from its usual environment variable;
    see [its provider list](https://mozilla-ai.github.io/any-llm/providers/).
 
    Web pages are read with [Firecrawl](https://www.firecrawl.dev/), which renders
@@ -99,7 +101,8 @@ NeuralNoise needs Python 3.11 to 3.13 and [FFmpeg](https://ffmpeg.org/) (used to
    ```
 
    `nn init --help` lists the keys; any other key of the configuration works too.
-   `nn voices` lists the voices of your ElevenLabs account and their IDs.
+   `nn voices` lists the voices of your ElevenLabs account and their IDs;
+   `nn voices --provider kokoro` and `nn voices --provider qwen` list the local ones.
 
 ## Usage
 
@@ -199,6 +202,96 @@ default) or `eleven_v4_turbo` for faster, cheaper audio. `voice_settings` takes 
 and `similarity_boost`; older models such as `eleven_multilingual_v2` also take `style` and
 `use_speaker_boost`.
 
+### Local voices: Kokoro and Qwen3-TTS
+
+A host can speak with a model that runs on your machine instead of ElevenLabs: no API key,
+no per-character bill. Set its `provider` to `kokoro` or `qwen`. Each engine is an
+optional extra, so the base install stays light, and both load their model from the
+[Hugging Face Hub](https://huggingface.co/) through the Hugging Face SDK
+(`huggingface_hub`). The providers can be mixed, one per host.
+
+| | Kokoro | Qwen3-TTS |
+| --- | --- | --- |
+| Install | `pip install "neuralnoise[kokoro]"` | `pip install "neuralnoise[qwen]"` |
+| Package | [`kokoro`](https://pypi.org/project/kokoro/) 0.9.4 (with `misaki`, `torch`, `transformers`) | [`qwen-tts`](https://pypi.org/project/qwen-tts/) 0.1.1 (pins `transformers==4.57.3`, `accelerate==1.12.0`; brings `torch`, `torchaudio`, `gradio`) |
+| Default model | [`hexgrad/Kokoro-82M`](https://huggingface.co/hexgrad/Kokoro-82M), 82M parameters, about 330 MB | [`Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice`](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice), about 2.5 GB; `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice` (about 4.5 GB) also takes `instruct` |
+| Voices | 54 voices; the first letter is the language: `a` American and `b` British English, `e` Spanish, `f` French, `h` Hindi, `i` Italian, `j` Japanese, `p` Brazilian Portuguese, `z` Mandarin; the second is `f`/`m`. Defaults: `am_michael` and `af_heart` | 9 speakers: `aiden`, `dylan`, `eric`, `ono_anna`, `ryan`, `serena`, `sohee`, `uncle_fu`, `vivian`. Each speaks every supported language, best in its own (Ryan and Aiden: English). Defaults: `ryan` and `serena` |
+| Hardware | Fast on a CPU (a few seconds per line); uses a GPU when there is one | Heavy: a GPU is recommended. On the CPU (in bfloat16, about 2 GB of RAM for the 0.6B model) it takes about ten seconds per second of speech on two cores, and NeuralNoise warns about it |
+| System requirements | [espeak-ng](https://github.com/espeak-ng/espeak-ng), which `misaki` bundles on Linux, macOS and Windows (x86-64 and arm64). Spanish, French, Hindi, Italian and Portuguese need it; English uses it only for unknown words | None beyond the extra; [FlashAttention 2](https://github.com/Dao-AILab/flash-attention) is optional and not used |
+| Python | 3.11 and 3.12 only: kokoro 0.9.4 requires Python < 3.13, so on 3.13 the extra installs without it and the provider says so | 3.11 to 3.13 |
+| License | Apache-2.0 (code and weights) | Apache-2.0 (code and weights) |
+
+Pick voices with `nn voices --provider kokoro` or `nn voices --provider qwen` (add `--model`
+for another model, `--search` to filter), then set them with `nn init` (it asks for the
+provider and the voice) or in the configuration:
+
+```json
+"settings": {
+  "provider": "kokoro",
+  "voice": "af_heart",
+  "speed": 1.0
+}
+```
+
+```json
+"settings": {
+  "provider": "qwen",
+  "voice": "ryan",
+  "language": "english",
+  "device": "auto"
+}
+```
+
+```
+nn init --yes \
+  --set speakers.speaker1.settings.provider=kokoro \
+  --set speakers.speaker2.settings.provider=kokoro \
+  --set speakers.speaker2.settings.voice=bf_emma
+```
+
+Both take `model_id` and `revision` (a branch, tag or commit of the Hub repo; `main` when
+unset) and `device`: `auto` (the GPU when torch finds CUDA, else the CPU), `cuda`,
+`cuda:1`, `mps` or `cpu`. Kokoro also takes `speed`; Qwen takes `language` (`auto` or a
+language such as `english`) and `instruct`, a description of how to speak, which only the
+1.7B models follow.
+
+**Downloads.** The first time a model is used (by an episode or by `nn voices`), the files it
+needs download into the standard Hugging Face cache (`~/.cache/huggingface/hub`, or
+`HF_HOME`/`HF_HUB_CACHE`), with the SDK's progress bar. After that the model loads from the
+cache without a connection, so episodes work offline, `HF_HUB_OFFLINE=1` included. A
+cached branch such as `main` is not refreshed; pin a `revision`, or delete the model's folder from
+the cache to get a newer one. When a download fails (no connection, an
+unknown `model_id` or `revision`, a gated model without `HF_TOKEN`), the episode stops with
+`Could not download the model <model_id>@<revision> from the Hugging Face Hub: <cause>`
+and what to check. Lines already recorded stay cached.
+
+**Errors before the first line.** `nn generate` checks that each host's engine is installed
+before it extracts any content. Without the extra, it stops with a message naming the
+command to run, for example `pip install 'neuralnoise[kokoro]'`, and no traceback. When
+espeak-ng cannot be loaded, Kokoro stops with the commands to install it (`apt install
+espeak-ng`, `brew install espeak-ng`, or the Windows installer).
+
+**Known limits.** On first use in English, Kokoro's phonemizer (misaki) installs the spaCy
+model `en_core_web_sm` with pip, which needs a connection and an activated virtual
+environment; to prepare an offline machine, run `python -m spacy download en_core_web_sm`
+once. Kokoro's model is cut to about 510 phonemes per chunk and splits long
+lines itself, and its non-English languages are less polished than English. Japanese and
+Mandarin voices also need `pip install "misaki[ja]"` or `"misaki[zh]"`. Qwen3-TTS uses
+only the CustomVoice models (preset speakers); the voice design and voice cloning models
+are not supported. Neither engine streams.
+
+Recorded lines are cached in `output/<name>/segments/`, named after the line, the provider
+and a hash of the voice settings (model, revision, voice, speed...), so switching a host to
+another provider, model or voice records its lines again. ElevenLabs clips cached by an
+earlier version (`<section>_<line>_<hash>.mp3`) are still used: the first ElevenLabs voice
+that needs one takes it over.
+
+**Upgrading.** `SpeakerSettings` in `neuralnoise.models` is now a type alias of a
+discriminated union on `provider` (`ElevenLabsSpeakerSettings`, `KokoroSpeakerSettings`,
+`QwenSpeakerSettings`), not a class: build a speaker's settings from one of those classes,
+or validate a dict through `Speaker`. Configurations without a `provider` still load as
+ElevenLabs, and an unknown provider fails with the list of the valid ones.
+
 ## The AI team
 
 | Agent | What it does |
@@ -295,7 +388,7 @@ The application will regenerate the podcast, preserving unmodified segments and 
 - [x] Better PDF and articles content extraction.
 - [ ] Add interactive ways of using NeuralNoise (Gradio/Colab/etc)
 - [x] Add local LLM provider. More generic LLM configuration: any provider through any-llm.
-- [ ] Add local TTS provider
+- [x] Add local TTS providers: Kokoro and Qwen3-TTS, with their models from the Hugging Face Hub.
 - [x] Add podcast generation format options: conversation, interview and narrative.
 - [x] Add podcast generation from multiple source files
 - [x] Add more agent roles to the studio: a Content curator that finds and curates content before it is analyzed, a Sponsors agent that writes segues into ad sections of the script ([à la LTT](https://www.youtube.com/live/EefvOLKoXdg?si=G1714t2jK4ZIvao0&t=5307)), and a Post producer that writes the show notes.

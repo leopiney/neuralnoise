@@ -1,12 +1,9 @@
 """Text to speech with ElevenLabs. The API key is read from ``ELEVENLABS_API_KEY``."""
 
 import os
-from pathlib import Path
 from typing import NamedTuple
 
-from pydub import AudioSegment
-
-from neuralnoise.models import Speaker
+from neuralnoise.models import ElevenLabsSpeakerSettings
 
 MAX_RETRIES = 5
 
@@ -36,27 +33,31 @@ def list_voices(search: str | None = None) -> list[Voice]:
     ]
 
 
-def synthesize_speech(content: str, speaker: Speaker) -> bytes:
-    """Speak ``content`` with the voice of ``speaker`` and return the mp3 audio."""
-    # Imported here: the elevenlabs client takes about two seconds to import.
-    from elevenlabs import VoiceSettings
-    from elevenlabs.client import ElevenLabs
+class ElevenLabsProvider:
+    audio_format = "mp3"
 
-    settings = speaker.settings
-    voice_settings = settings.voice_settings
-    client = ElevenLabs(api_key=os.getenv("ELEVENLABS_API_KEY"))
-    audio = client.text_to_speech.convert(
-        settings.voice_id,
-        text=content,
-        model_id=settings.voice_model,
-        voice_settings=VoiceSettings(**voice_settings.model_dump(exclude_none=True))
-        if voice_settings
-        else None,
-        output_format="mp3_44100_128",
-        # The SDK retries rate limits and server errors with exponential backoff.
-        request_options={"max_retries": MAX_RETRIES},
-    )
-    return b"".join(audio)
+    def check(self) -> None:
+        """The SDK is a dependency, and a missing API key fails on the first line."""
+
+    def synthesize(self, content: str, settings: ElevenLabsSpeakerSettings) -> bytes:
+        # Imported here: the elevenlabs client takes about two seconds to import.
+        from elevenlabs import VoiceSettings
+        from elevenlabs.client import ElevenLabs
+
+        voice_settings = settings.voice_settings
+        client = ElevenLabs(api_key=os.getenv("ELEVENLABS_API_KEY"))
+        audio = client.text_to_speech.convert(
+            settings.voice_id,
+            text=content,
+            model_id=settings.voice_model,
+            voice_settings=VoiceSettings(**voice_settings.model_dump(exclude_none=True))
+            if voice_settings
+            else None,
+            output_format="mp3_44100_128",
+            # The SDK retries rate limits and server errors with exponential backoff.
+            request_options={"max_retries": MAX_RETRIES},
+        )
+        return b"".join(audio)
 
 
 def compose_music(prompt: str, length_ms: int) -> bytes:
@@ -74,12 +75,3 @@ def compose_music(prompt: str, length_ms: int) -> bytes:
         request_options={"max_retries": MAX_RETRIES},
     )
     return b"".join(audio)
-
-
-def generate_audio_segment(
-    content: str, speaker: Speaker, output_path: Path
-) -> AudioSegment:
-    """Generate the audio of ``content`` once, caching it as an mp3 in ``output_path``."""
-    if not output_path.exists():
-        output_path.write_bytes(synthesize_speech(content, speaker))
-    return AudioSegment.from_mp3(str(output_path))

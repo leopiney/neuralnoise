@@ -1,10 +1,12 @@
 import json
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from fakes import FakeHub
 from typer.testing import CliRunner
 
 from neuralnoise import cli, tts
@@ -270,7 +272,9 @@ def test_init_asks_the_questions_and_the_keys(
 ) -> None:
     monkeypatch.setattr(cli, "_in_terminal", lambda: True)
     # The model is answered with --set; Enter takes a question's default.
-    answers = ["Tech Tonic", "", "Spanish", "interview", "Ana", "", "", "", "", ""]
+    show = ["Tech Tonic", "", "Spanish", "interview"]
+    # Name, about, voice provider and ElevenLabs voice of each host.
+    answers = [*show, "Ana", "", "", "", "", "", "", ""]
     keys = ["sk-ant-test", ""]
     result = runner.invoke(
         cli.app,
@@ -342,7 +346,10 @@ def test_voices_lists_the_account_voices(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
     searches: list[str | None] = []
 
-    def fake_list_voices(search: str | None) -> list[tts.Voice]:
+    def fake_list_voices(
+        search: str | None, provider: str, model: str | None
+    ) -> list[tts.Voice]:
+        assert (provider, model) == ("elevenlabs", None)
         searches.append(search)
         return [tts.Voice("v1", "Alice", "premade", "female")] if search else []
 
@@ -369,3 +376,119 @@ def test_init_rejects_an_unknown_format(in_tmp_dir: Path) -> None:
     result = runner.invoke(cli.app, ["init", "--set", "show.format=debate"])
     assert result.exit_code == 1
     assert "Invalid configuration" in result.output
+
+
+def local_config_file(config_file: Path, provider: str) -> None:
+    config = json.loads(config_file.read_text())
+    for host in config["speakers"].values():
+        host["settings"] = {"provider": provider}
+    config_file.write_text(json.dumps(config))
+
+
+@pytest.mark.parametrize("provider", ["kokoro", "qwen"])
+def test_generate_with_a_missing_extra_fails_cleanly(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    local_config_file(config_file, provider)
+    module = {"kokoro": "kokoro", "qwen": "qwen_tts"}[provider]
+    monkeypatch.setitem(sys.modules, module, None)
+    extract = MagicMock()
+    monkeypatch.setattr(cli, "extract_content", extract)
+
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
+
+    assert result.exit_code == 1
+    assert f"pip install 'neuralnoise[{provider}]'" in result.output
+    assert "Traceback" not in result.output
+    assert isinstance(result.exception, SystemExit)
+    extract.assert_not_called()
+
+
+@pytest.mark.usefixtures("config_file")
+def test_generate_reports_tts_setup_errors_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "extract_content", lambda inputs: "content")
+    monkeypatch.setattr(cli, "describe_media", lambda content, config: content)
+    failure = tts.TTSSetupError("Could not download the model hexgrad/Kokoro-82M@main")
+    monkeypatch.setattr(cli, "generate_podcast_episode", MagicMock(side_effect=failure))
+
+    result = runner.invoke(cli.app, ["generate", "--name", "ep", "a.txt"])
+
+    assert result.exit_code == 1
+    assert "Could not download the model hexgrad/Kokoro-82M@main" in result.output
+    assert isinstance(result.exception, SystemExit)
+
+
+@pytest.mark.usefixtures("kokoro")
+def test_voices_lists_the_kokoro_voices() -> None:
+    result = runner.invoke(cli.app, ["voices", "--provider", "kokoro"])
+
+    assert result.exit_code == 0, result.output
+    assert "af_heart" in result.output
+    assert "American English" in result.output
+
+
+@pytest.mark.usefixtures("qwen")
+def test_voices_lists_the_qwen_voices() -> None:
+    result = runner.invoke(cli.app, ["voices", "--provider", "qwen", "--search", "fu"])
+
+    assert result.exit_code == 0, result.output
+    assert "uncle_fu" in result.output
+    assert "ryan" not in result.output
+
+
+@pytest.mark.usefixtures("kokoro")
+def test_voices_of_a_local_model_that_did_not_download(hub: FakeHub) -> None:
+    hub.online = False
+
+    result = runner.invoke(cli.app, ["voices", "--provider", "kokoro"])
+
+    assert result.exit_code == 1
+    assert "Could not download the model hexgrad/Kokoro-82M@main" in result.output
+
+
+def test_voices_rejects_an_unknown_provider() -> None:
+    result = runner.invoke(cli.app, ["voices", "--provider", "piper"])
+
+    assert result.exit_code == 1
+    assert "choose one of elevenlabs, kokoro, qwen" in result.output
+
+
+@pytest.mark.parametrize("provider", ["kokoro", "qwen"])
+def test_init_sets_a_local_provider(in_tmp_dir: Path, provider: str) -> None:
+    hosts = ("speaker1", "speaker2")
+    sets = [f"speakers.{host}.settings.provider={provider}" for host in hosts]
+
+    result = runner.invoke(cli.app, ["init", *[f"--set={s}" for s in sets]])
+
+    assert result.exit_code == 0, result.output
+    config = load(in_tmp_dir / "neuralnoise.json")
+    assert {config.speakers[host].settings.provider for host in hosts} == {provider}
+    saved = json.loads((in_tmp_dir / "neuralnoise.json").read_text())
+    assert "voice_id" not in saved["speakers"]["speaker1"]["settings"]
+    assert "ELEVENLABS_API_KEY" not in result.output
+
+
+def test_init_asks_for_the_provider_and_its_voice(
+    in_tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "_in_terminal", lambda: True)
+    show = ["", "", "", "", ""]
+    hosts = ["", "", "qwen", "aiden", "", "", "kokoro", ""]
+    keys = ["sk-test"]
+
+    result = runner.invoke(
+        cli.app, ["init"], input="\n".join(show + hosts + keys) + "\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Kokoro voice" in result.output
+    assert "ElevenLabs voice ID" not in result.output
+    assert "ELEVENLABS_API_KEY" not in result.output
+    speakers = load(in_tmp_dir / "neuralnoise.json").speakers
+    first, second = (
+        speakers[h].settings.model_dump() for h in ("speaker1", "speaker2")
+    )
+    assert (first["provider"], first["voice"]) == ("qwen", "aiden")
+    assert (second["provider"], second["voice"]) == ("kokoro", "af_heart")

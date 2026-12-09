@@ -23,6 +23,43 @@ ELEVENLABS_API_KEY = "ELEVENLABS_API_KEY"
 class Question:
     key: str
     text: str
+    provider: str | None = None
+    """Asked only when the host's voice provider is this one."""
+    default: str | None = None
+    """The answer to suggest, when the default configuration has none."""
+
+
+def _host_questions(
+    host: str, ordinal: str, kokoro_voice: str, qwen_voice: str
+) -> tuple[Question, ...]:
+    settings = f"speakers.{host}.settings"
+    return (
+        Question(f"speakers.{host}.name", f"{ordinal} host's name"),
+        Question(f"speakers.{host}.about", f"About the {ordinal.lower()} host"),
+        Question(
+            f"{settings}.provider",
+            f"{ordinal} host's voice provider: elevenlabs, or kokoro or qwen to run "
+            "on this machine",
+        ),
+        Question(
+            f"{settings}.voice_id",
+            f"{ordinal} host's ElevenLabs voice ID (`nn voices` lists them)",
+            provider="elevenlabs",
+        ),
+        Question(
+            f"{settings}.voice",
+            f"{ordinal} host's Kokoro voice (`nn voices --provider kokoro` lists them)",
+            provider="kokoro",
+            default=kokoro_voice,
+        ),
+        Question(
+            f"{settings}.voice",
+            f"{ordinal} host's Qwen3-TTS speaker (`nn voices --provider qwen` lists "
+            "them)",
+            provider="qwen",
+            default=qwen_voice,
+        ),
+    )
 
 
 QUESTIONS = (
@@ -31,19 +68,31 @@ QUESTIONS = (
     Question("show.language", "Language of the episodes"),
     Question("show.format", "Episode format: conversation, interview or narrative"),
     Question("llm.model", "LLM for the agents, as provider:model"),
-    Question("speakers.speaker1.name", "First host's name"),
-    Question("speakers.speaker1.about", "About the first host"),
-    Question(
-        "speakers.speaker1.settings.voice_id",
-        "First host's ElevenLabs voice ID (`nn voices` lists them)",
-    ),
-    Question("speakers.speaker2.name", "Second host's name"),
-    Question("speakers.speaker2.about", "About the second host"),
-    Question(
-        "speakers.speaker2.settings.voice_id",
-        "Second host's ElevenLabs voice ID (`nn voices` lists them)",
-    ),
+    *_host_questions("speaker1", "First", "am_michael", "ryan"),
+    *_host_questions("speaker2", "Second", "af_heart", "serena"),
 )
+
+
+def _host_provider(answers: Mapping[str, str], key: str) -> str:
+    host_settings = key.rpartition(".settings.")[0]
+    provider: str = answers.get(f"{host_settings}.settings.provider") or get_value(
+        default_config(), f"{host_settings}.settings.provider"
+    )
+    return provider
+
+
+def questions(answers: Mapping[str, str]) -> list[Question]:
+    """The questions ``answers`` leaves open. A host is asked for a voice of its own
+    provider only."""
+    return [
+        question
+        for question in QUESTIONS
+        if question.key not in answers
+        and (
+            question.provider is None
+            or question.provider == _host_provider(answers, question.key)
+        )
+    ]
 
 
 def default_config() -> dict[str, Any]:
@@ -91,7 +140,9 @@ def build_config(answers: Mapping[str, str]) -> StudioConfig:
     does not fit the configuration.
     """
     config = default_config()
-    for key, value in answers.items():
+    # A local host's voice, when not given: each host gets its own.
+    voices = {q.key: q.default for q in questions(answers) if q.provider and q.default}
+    for key, value in {**voices, **answers}.items():
         set_value(config, key, value)
     studio_config = StudioConfig.model_validate(config)
     for model in models(studio_config):
@@ -103,11 +154,23 @@ def models(config: StudioConfig) -> list[str]:
     return sorted({config.llm.model, *config.llm.agent_models.values()})
 
 
+def uses_elevenlabs(config: StudioConfig) -> bool:
+    """Whether a host speaks with ElevenLabs, or ElevenLabs composes the music."""
+    audio = config.audio
+    composes = audio is not None and bool(
+        (audio.intro_prompt and not audio.intro)
+        or (audio.outro_prompt and not audio.outro)
+    )
+    speakers = config.speakers.values()
+    return composes or any(s.settings.provider == "elevenlabs" for s in speakers)
+
+
 def missing_api_keys(config: StudioConfig) -> list[tuple[str, ...]]:
     """The API keys ``config`` needs that are not in the environment, each as the
     names it can go by."""
     needed = [api_key_names(model) for model in models(config)]
-    needed.append((ELEVENLABS_API_KEY,))
+    if uses_elevenlabs(config):
+        needed.append((ELEVENLABS_API_KEY,))
     return [
         names
         for names in dict.fromkeys(needed)

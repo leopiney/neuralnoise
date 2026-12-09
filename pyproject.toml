@@ -55,6 +55,22 @@ dependencies = [
 [project.scripts]
 nn = "neuralnoise.cli:app"
 
+[project.optional-dependencies]
+# Local TTS engines, with their models downloaded from the Hugging Face Hub.
+# kokoro 0.9.4 does not install on Python 3.13 yet (it requires Python < 3.13).
+kokoro = [
+    "huggingface-hub>=0.34.0",
+    "kokoro>=0.9.4; python_version < '3.13'",
+    "numpy>=1.26.0",
+    "torch>=2.4.0",
+]
+qwen = [
+    "huggingface-hub>=0.34.0",
+    "numpy>=1.26.0",
+    "qwen-tts>=0.1.1",
+    "torch>=2.4.0",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -76,6 +92,7 @@ include = [
 dev = [
     "complexipy>=9.0.0",
     "deptry>=0.25.1",
+    "huggingface-hub>=0.34.0",
     "import-linter==2.17",
     "ipdb>=0.13.13",
     "ipykernel>=7.4.0",
@@ -152,7 +169,10 @@ min_confidence = 60
 ignore_decorators = ["@pytest.fixture", "@app.command"]
 # ag2 calls hub listener hooks by name, and ModelConfig.create to build a model client.
 # HTMLParser calls its handle_* methods by name.
-ignore_names = ["on_turn_failed", "create", "handle_starttag", "handle_endtag"]
+# The import system calls exec_module on the loader of a test's FailingImport.
+ignore_names = [
+    "on_turn_failed", "create", "handle_starttag", "handle_endtag", "exec_module"
+]
 # Pydantic schema module: most fields are read only by serialization and by the LLM
 # response_format, so vulture reports them as unused.
 exclude = ["*/models.py"]
