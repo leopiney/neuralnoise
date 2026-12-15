@@ -3,9 +3,11 @@ Typer app, and the example configurations. Nothing is mocked: it only reads file
 
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 import typer.main
+import yaml
 
 from neuralnoise import cli
 from neuralnoise.models import StudioConfig
@@ -28,12 +30,26 @@ def documented_commands(text: str) -> set[str]:
     return set(re.findall(r"\bnn ([a-z][a-z-]*)", text))
 
 
-def test_skill_has_frontmatter() -> None:
-    text = SKILL.read_text()
-    frontmatter = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
-    assert frontmatter
-    assert re.search(r"^name: neuralnoise$", frontmatter[1], re.MULTILINE)
-    assert re.search(r"^description: .*podcast", frontmatter[1], re.MULTILINE)
+def frontmatter(text: str) -> dict[str, Any]:
+    """The YAML frontmatter of a skill, parsed the way skill installers parse it."""
+    match = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
+    assert match, "SKILL.md does not start with a --- frontmatter block"
+    data = yaml.safe_load(match[1])
+    assert isinstance(data, dict)
+    return data
+
+
+def test_skill_frontmatter_is_valid_yaml() -> None:
+    data = frontmatter(SKILL.read_text())
+    assert data["name"] == "neuralnoise"
+    assert isinstance(data["description"], str)
+    assert "podcast" in data["description"]
+    assert all(isinstance(value, str) and value for value in data.values())
+
+
+def test_frontmatter_rejects_unquoted_colons() -> None:
+    with pytest.raises(yaml.YAMLError):
+        frontmatter("---\nname: x\ndescription: a show: its style\n---\n")
 
 
 def test_skill_names_only_registered_commands() -> None:

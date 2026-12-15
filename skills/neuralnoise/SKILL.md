@@ -1,6 +1,12 @@
 ---
 name: neuralnoise
-description: Create podcast episodes and audio overviews with the neuralnoise CLI (`nn`) from URLs, PDFs, YouTube videos, local files or a topic to research. Use when asked to make a podcast, an audio summary or an audio overview, or to set up a neuralnoise show: its style and episode format (conversation, interview, narrative), host personalities, content priorities and length, LLM models, TTS voices and providers (ElevenLabs, Kokoro, Qwen3-TTS), intro/outro music and export format.
+description: >-
+  Create podcast episodes and audio overviews with the neuralnoise CLI (`nn`) from URLs,
+  PDFs, YouTube videos, local files or a topic to research. Use when asked to make a
+  podcast, an audio summary or an audio overview, or to set up a neuralnoise show: its
+  style and episode format (conversation, interview, narrative), host personalities,
+  content priorities and length, LLM models, TTS voices and providers (ElevenLabs,
+  Kokoro, Qwen3-TTS), intro/outro music and export format.
 ---
 
 # neuralnoise: make podcasts with the `nn` CLI
