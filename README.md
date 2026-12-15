@@ -292,6 +292,23 @@ discriminated union on `provider` (`ElevenLabsSpeakerSettings`, `KokoroSpeakerSe
 or validate a dict through `Speaker`. Configurations without a `provider` still load as
 ElevenLabs, and an unknown provider fails with the list of the valid ones.
 
+## Agent skill
+
+An [Agent Skill](https://agentskills.io/) in [`skills/neuralnoise/`](skills/neuralnoise/SKILL.md)
+teaches AI coding agents (Claude Code, Codex, Cursor...) to make podcasts with the `nn` CLI:
+the commands, every field of the configuration (show, format, speakers' personalities,
+priorities and length, models, voices, providers, music, export format), the API keys each
+provider needs, and complete example configurations in
+[`skills/neuralnoise/examples/`](skills/neuralnoise/examples/). Install it into your agent with:
+
+```
+npx skills add leopiney/neuralnoise
+```
+
+Then ask the agent for an episode, for example "a 10-minute interview episode about this
+article with a skeptical host, voiced locally". A test (`tests/test_skill.py`) keeps the skill
+in step with the CLI and the configuration models.
+
 ## The AI team
 
 | Agent | What it does |
