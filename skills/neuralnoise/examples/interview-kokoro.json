@@ -1,0 +1,39 @@
+{
+  "show": {
+    "name": "Field Notes",
+    "about": "Long-form interviews with people who do the work. Priorities: the guest's first-hand experience, the mistakes they made and what they would do differently. Keep the history short and the practical advice long.",
+    "language": "English",
+    "format": "interview",
+    "min_segments": 6,
+    "max_segments": 12
+  },
+  "speakers": {
+    "speaker1": {
+      "name": "Nora",
+      "about": "Nora is the interviewer: warm but skeptical, asks for evidence and follow-ups, and keeps her own lines short.",
+      "settings": {
+        "provider": "kokoro",
+        "voice": "bf_emma",
+        "speed": 1.0,
+        "device": "auto"
+      }
+    },
+    "speaker2": {
+      "name": "Daniel",
+      "about": "Daniel is the guest, an expert on the topic of the sources. He gives long, detailed answers with stories and numbers.",
+      "settings": {
+        "provider": "kokoro",
+        "voice": "am_michael",
+        "speed": 0.95,
+        "device": "auto"
+      }
+    }
+  },
+  "llm": {
+    "model": "anthropic:claude-sonnet-5-5",
+    "agent_models": {
+      "ContentSummarizerAgent": "anthropic:claude-haiku-5-5"
+    }
+  },
+  "describe_media": true
+}

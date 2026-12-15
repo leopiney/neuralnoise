@@ -1,0 +1,33 @@
+{
+  "show": {
+    "name": "Deep Time",
+    "about": "Audio essays that tell the story behind a scientific idea. Priorities: a strong hook, a clear arc from question to answer, and one memorable image per section.",
+    "language": "English",
+    "format": "narrative",
+    "min_segments": 3,
+    "max_segments": 6
+  },
+  "speakers": {
+    "speaker1": {
+      "name": "Ryan",
+      "about": "Ryan is the narrator: calm, unhurried and vivid, like a nature documentary.",
+      "settings": {
+        "provider": "qwen",
+        "voice": "ryan",
+        "model_id": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        "language": "english",
+        "instruct": "Calm, warm and unhurried, like a documentary narrator",
+        "device": "auto"
+      }
+    }
+  },
+  "llm": {
+    "model": "openai:gpt-6.1-terra"
+  },
+  "audio": {
+    "intro_prompt": "Slow ambient strings, wonder and space",
+    "outro_prompt": "Slow ambient strings resolving softly",
+    "fade_in_ms": 1500,
+    "fade_out_ms": 3000
+  }
+}

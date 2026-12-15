@@ -1,0 +1,54 @@
+{
+  "show": {
+    "name": "Signal Boost",
+    "about": "A weekly tech show for working developers. Priorities: what changed, why it matters in practice, and what to try this week. Skip hype and company gossip; spend the most time on concrete numbers and trade-offs.",
+    "language": "English",
+    "format": "conversation",
+    "min_segments": 4,
+    "max_segments": 8
+  },
+  "speakers": {
+    "speaker1": {
+      "name": "Maya",
+      "about": "Maya leads the show: quick, curious and a little skeptical. She asks what listeners would ask and pushes back on vague claims.",
+      "settings": {
+        "provider": "elevenlabs",
+        "voice_id": "bIHbv24MWmeRgasZH58o",
+        "voice_model": "eleven_v4",
+        "voice_settings": {
+          "stability": 0.55,
+          "similarity_boost": 0.9
+        }
+      }
+    },
+    "speaker2": {
+      "name": "Theo",
+      "about": "Theo is a staff engineer who has shipped this kind of system. He explains with examples from production and admits what he does not know.",
+      "settings": {
+        "provider": "elevenlabs",
+        "voice_id": "cgSgspJ2msm6clMCkdW9",
+        "voice_model": "eleven_v4_turbo",
+        "voice_settings": {
+          "stability": 0.6,
+          "similarity_boost": 0.75
+        }
+      }
+    }
+  },
+  "llm": {
+    "model": "openai:gpt-6.1-terra"
+  },
+  "sponsors": [
+    {
+      "name": "Acme Cloud",
+      "about": "Acme Cloud runs GPU servers by the minute, with no long-term contract.",
+      "call_to_action": "Go to acme.cloud/signal for 100 dollars of free credit"
+    }
+  ],
+  "audio": {
+    "intro_prompt": "Upbeat synth jingle with a punchy bassline, modern tech podcast",
+    "outro_prompt": "Calm lo-fi piano, fading out",
+    "composed_music_ms": 10000,
+    "music_volume_db": -8
+  }
+}
